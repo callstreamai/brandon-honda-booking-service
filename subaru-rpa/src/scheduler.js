@@ -14,7 +14,8 @@ export async function runAvailability(input, wsEndpoint) {
     await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
     await page.locator('#newVehicleModel').selectOption({label:input.vehicle_model}, {timeout:15000});
     const mileage = page.locator('#newVehicleMileage');
-    await mileage.fill('');
+    await mileage.press('ControlOrMeta+a');
+    await mileage.press('Backspace');
     await mileage.pressSequentially(String(input.vehicle_mileage));
     if ((await mileage.inputValue()).replace(/\D/g,'') !== String(input.vehicle_mileage).replace(/^0+/,'')) throw Error('mileage_not_verified');
     await page.getByRole('button',{name:'Begin'}).click();
@@ -25,7 +26,7 @@ export async function runAvailability(input, wsEndpoint) {
       await option.check();
     }
     if (input.service_notes) {
-      const text = page.locator('textarea');
+      const text = page.locator('textarea[ng-model="services.general.comment"]');
       if (await text.count() !== 1) throw Error('general_request_field_ambiguous');
       await text.fill(input.service_notes);
     }
