@@ -39,3 +39,17 @@ if(process.env.RUN_PREPARE_PROBE==='true') {
  const base={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',service_notes:'',from_date,services:['Oil and Filter Change'],transport:'Drop Off Vehicle'};
  (async()=>{try{const a=await runAvailability(base,endpoint); if(!a.slots.length) return console.log('PREPARE_PROBE_NO_SLOTS'); const slot=a.slots[0]; const b=await runAvailability({...base,from_date:slot.date,to_date:slot.date,target_time:slot.time,prepare:true},endpoint); console.log('PREPARE_PROBE_RESULT',JSON.stringify(b));}catch(e){console.error('PREPARE_PROBE_FAILED',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'connection_or_unknown');}})();
 }
+if(process.env.RUN_API_PROBE==='true') {
+ setTimeout(async()=>{
+  try {
+   const base=`http://127.0.0.1:${Number(process.env.PORT||10000)}`;
+   const reject=await fetch(base+'/availability',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   const body={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',services:['Oil and Filter Change'],transport:'Drop Off Vehicle',from_date:date};
+   const response=await fetch(base+'/availability',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+secret},body:JSON.stringify(body)});
+   const data=await response.json();
+   const write=await fetch(base+'/book-service',{method:'POST',headers:{'authorization':'Bearer '+secret}});
+   console.log('API_PROBE_RESULT',JSON.stringify({unauthorized:reject.status,availability_status:response.status,availability_success:data.success===true,slot_count:Array.isArray(data.slots)?data.slots.length:0,booking_status:write.status}));
+  } catch (_) { console.error('API_PROBE_FAILED'); }
+ },500);
+}
