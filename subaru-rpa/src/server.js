@@ -84,7 +84,7 @@ if(process.env.RUN_LOCK_REMEDIATION==='true') {
  const {tmpdir}=await import('node:os'); const {join}=await import('node:path'); const {spawnSync}=await import('node:child_process');
  const dir=mkdtempSync(join(tmpdir(),'subaru-lock-'));const env={PATH:process.env.PATH,HOME:dir};
  try {
-  const manifest=JSON.parse(readFileSync('package.json','utf8')); for(const k of ['helmet','morgan','zod'])delete manifest.dependencies[k];
+  const manifest=JSON.parse(readFileSync('package.json','utf8')); for(const k of ['helmet','morgan','zod'])delete manifest.dependencies[k]; manifest.overrides={...(manifest.overrides||{}),qs:'^6.16.1'};
   writeFileSync(join(dir,'package.json'),JSON.stringify(manifest,null,2)+'\n');writeFileSync(join(dir,'package-lock.json'),readFileSync('package-lock.json'));
   const update=spawnSync('npm',['install','--package-lock-only','--ignore-scripts','--no-audit'],{cwd:dir,env,encoding:'utf8',timeout:45000});
   if(update.status!==0)throw Error('install_failed');
