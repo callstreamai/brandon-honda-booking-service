@@ -9,9 +9,14 @@ app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
 app.post('/availability',authorize,async(req,res)=>{
  const x=req.body||{}; const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || !/^\d{1,7}$/.test(String(x.vehicle_mileage||'')) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
- try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed',e.message); res.status(502).json({success:false,error:'scheduler_unavailable'});}
+ try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed'); res.status(502).json({success:false,error:'scheduler_unavailable'});}
 });
 // Submission deliberately disabled until the portal's definitive success and
 // uncertain-write reconciliation can be observed and verified.
 app.post('/book-service',authorize,(_req,res)=>res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'}));
 app.listen(Number(process.env.PORT||10000),'0.0.0.0');
+
+if(process.env.RUN_AVAILABILITY_PROBE==='true') {
+ const from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ runAvailability({vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',services:['Oil and Filter Change'],service_notes:'',transport:'Drop Off Vehicle',from_date},endpoint).then(x=>console.log('PROBE_RESULT',JSON.stringify({success:x.success,slot_count:x.slots.length,first_slot:x.slots[0]||null}))).catch(e=>console.error('PROBE_FAILED',/^scheduler_stage_[a-z]+$/.test(e.message)?e.message:'connection_or_unknown')); 
+}
