@@ -50,8 +50,19 @@ if(process.env.RUN_API_PROBE==='true') {
    const body={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',services:['Oil and Filter Change'],transport:'Drop Off Vehicle',from_date:date};
    const response=await fetch(base+'/availability',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+secret},body:JSON.stringify(body)});
    const data=await response.json();
-   const write=await fetch(base+'/book-service',{method:'POST',headers:{'authorization':'Bearer '+secret}});
-   console.log('API_PROBE_RESULT',JSON.stringify({unauthorized:reject.status,availability_status:response.status,availability_success:data.success===true,slot_count:Array.isArray(data.slots)?data.slots.length:0,booking_gate_status:write.status}));
+   let preparedStatus=null, writeStatus=null, changedStatus=null;
+   if(Array.isArray(data.slots) && data.slots.length) {
+     const slot=data.slots[0];
+     const booking={...body,date:slot.date,time:slot.time,contact:{first_name:'Test',last_name:'Example',phone:'2025550147',email:'test@example.com',email_confirmed:true}};
+     const headers={'content-type':'application/json','authorization':'Bearer '+secret};
+     const prepared=await fetch(base+'/prepare-service',{method:'POST',headers,body:JSON.stringify(booking)}); const prep=await prepared.json(); preparedStatus=prep.status;
+     if(prep.readback_fingerprint) {
+       const confirmed={...booking,customer_confirmed:true,confirmed_fingerprint:prep.readback_fingerprint};
+       writeStatus=(await fetch(base+'/book-service',{method:'POST',headers,body:JSON.stringify(confirmed)})).status;
+       changedStatus=(await fetch(base+'/book-service',{method:'POST',headers,body:JSON.stringify({...confirmed,transport:'Wait at Dealership'})})).status;
+     }
+   }
+   console.log('API_PROBE_RESULT',JSON.stringify({unauthorized:reject.status,availability_status:response.status,availability_success:data.success===true,slot_count:Array.isArray(data.slots)?data.slots.length:0,prepared_status:preparedStatus,booking_status:writeStatus,changed_booking_status:changedStatus}));
   } catch (_) { console.error('API_PROBE_FAILED'); }
  },500);
 }
