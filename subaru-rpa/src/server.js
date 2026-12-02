@@ -8,7 +8,9 @@ if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are
 function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'');const b=Buffer.from('Bearer '+secret);if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({success:false,error:'unauthorized'});next();}
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
 app.post('/availability',authorize,async(req,res)=>{
- const x=req.body||{}; const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
+ const x={...(req.body||{})};
+ if (!x.from_date) x.from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || !/^\d{1,7}$/.test(String(x.vehicle_mileage||'')) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
  try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed'); res.status(502).json({success:false,error:'scheduler_unavailable'});}
 });
@@ -31,7 +33,7 @@ app.listen(Number(process.env.PORT||10000),'0.0.0.0');
 if(process.env.RUN_AVAILABILITY_PROBE==='true') {
  const from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const base={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',service_notes:'',from_date};
- const cases=[{name:'wait_multi',services:['Oil and Filter Change','*Rotate Tires'],transport:'Wait at Dealership'}, {name:'drop_notes',services:['Brake Concern'],service_notes:'Intermittent noise when braking',transport:'Drop Off Vehicle'}];
+ const cases=[{name:'wait_multi',services:['Oil and Filter Change','*Rotate Tires'],transport:'Wait at Dealership'}, {name:'drop_notes',services:['Brake Concern'],service_notes:'Intermittent noise when braking',transport:'Drop Off Vehicle'}, {name:'notes_only',services:[],service_notes:'Customer requests an oil and filter change',transport:'Drop Off Vehicle'}];
  (async()=>{for(const test of cases){try{const x=await runAvailability({...base,...test},endpoint); console.log('PROBE_RESULT',JSON.stringify({case:test.name,success:x.success,slot_count:x.slots.length,first_slot:x.slots[0]||null}));}catch(e){console.error('PROBE_FAILED',test.name,/^scheduler_stage_[a-z]+$/.test(e.message)?e.message:'connection_or_unknown');}}})();
 }
 
