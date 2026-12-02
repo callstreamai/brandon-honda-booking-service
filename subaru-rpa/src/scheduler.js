@@ -78,7 +78,15 @@ export async function runAvailability(input, wsEndpoint) {
         const summary=await page.locator('body').innerText();
         const dateLabel=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'long',day:'numeric',year:'numeric'}).format(new Date(chosen.date+'T12:00:00Z'));
         if(!summary.includes(dateLabel) || !summary.includes(input.target_time) || !summary.includes(input.transport) || input.services.some(service=>!summary.includes(service))) throw Error('selection_not_verified');
-        return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:{first_name:await page.locator('#firstName').count(),last_name:await page.locator('#lastName').count(),phone:await page.locator('#phoneNumber').count(),email:await page.locator('#emailAddress').count()}};
+        const fields={first_name:await page.locator('#firstName').count(),last_name:await page.locator('#lastName').count(),phone:await page.locator('#phoneNumber').count(),email:await page.locator('#emailAddress').count()};
+        if(Object.values(fields).some(n=>n!==1)) throw Error('contact_form_changed');
+        if(input.contact) {
+          stage='contact';
+          for(const [selector,value] of [['#firstName',input.contact.first_name],['#lastName',input.contact.last_name],['#emailAddress',input.contact.email]]) await page.locator(selector).fill(value);
+          const phone=page.locator('#phoneNumber'); await phone.press('ControlOrMeta+a'); await phone.press('Backspace'); await phone.pressSequentially(input.contact.phone);
+          if((await phone.inputValue()).replace(/\D/g,'')!==input.contact.phone.replace(/\D/g,'') || await page.locator('#emailAddress').inputValue()!==input.contact.email) throw Error('contact_not_verified');
+        }
+        return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
       if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.slice(0,12).map(({date,time})=>({date,time})),searched_pages:p+1};
       if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
