@@ -1,6 +1,6 @@
 import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
-import { runAvailability } from './scheduler.js';
+import { runAvailability, lookupCustomer } from './scheduler.js';
 const app=express(); app.use(express.json({limit:'24kb'}));
 const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=120000&blockAds=true` : null;
 if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
@@ -10,6 +10,11 @@ app.post('/availability',authorize,async(req,res)=>{
  const x=req.body||{}; const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || !/^\d{1,7}$/.test(String(x.vehicle_mileage||'')) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
  try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed'); res.status(502).json({success:false,error:'scheduler_unavailable'});}
+});
+app.post('/customer/lookup',authorize,async(req,res)=>{
+ const {name,phone}=req.body||{};
+ if(typeof name!=='string'||!name.trim()||name.length>120||typeof phone!=='string'||!/^[0-9]{10}$/.test(phone)) return res.status(400).json({success:false,error:'invalid_request'});
+ try {res.json(await lookupCustomer({name:name.trim(),phone},endpoint));} catch (_) {console.error('lookup failed');res.status(502).json({success:false,status:'lookup_unavailable'});}
 });
 // Submission deliberately disabled until the portal's definitive success and
 // uncertain-write reconciliation can be observed and verified.
@@ -22,3 +27,5 @@ if(process.env.RUN_AVAILABILITY_PROBE==='true') {
  const cases=[{name:'wait_multi',services:['Oil and Filter Change','*Rotate Tires'],transport:'Wait at Dealership'}, {name:'drop_notes',services:['Brake Concern'],service_notes:'Intermittent noise when braking',transport:'Drop Off Vehicle'}];
  (async()=>{for(const test of cases){try{const x=await runAvailability({...base,...test},endpoint); console.log('PROBE_RESULT',JSON.stringify({case:test.name,success:x.success,slot_count:x.slots.length,first_slot:x.slots[0]||null}));}catch(e){console.error('PROBE_FAILED',test.name,/^scheduler_stage_[a-z]+$/.test(e.message)?e.message:'connection_or_unknown');}}})();
 }
+
+if(process.env.RUN_LOOKUP_PROBE==='true' && process.env.LOOKUP_PROBE_NAME && process.env.LOOKUP_PROBE_PHONE) lookupCustomer({name:process.env.LOOKUP_PROBE_NAME,phone:process.env.LOOKUP_PROBE_PHONE},endpoint).then(x=>console.log('LOOKUP_PROBE_RESULT',JSON.stringify(x))).catch(()=>console.error('LOOKUP_PROBE_FAILED'));
