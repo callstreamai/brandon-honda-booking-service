@@ -16,4 +16,4 @@ services:
           name: brandon-honda-booking-service
           envVarKey: BROWSERLESS_API_KEY
       - key: WEBHOOK_SECRET
-        sync: false
+        generateValue: true
