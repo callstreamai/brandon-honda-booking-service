@@ -6,6 +6,7 @@ export async function runAvailability(input, wsEndpoint) {
   const browser = await chromium.connectOverCDP(wsEndpoint);
   const context = await browser.newContext();
   let stage='start';
+  let submissionAttempted=false;
   try {
     const page = await context.newPage();
     await page.goto(URL, {waitUntil:'domcontentloaded', timeout:30000});
@@ -88,6 +89,18 @@ export async function runAvailability(input, wsEndpoint) {
           if((await phone.inputValue()).replace(/\D/g,'')!==input.contact.phone.replace(/\D/g,'') || await page.locator('#emailAddress').inputValue()!==input.contact.email) throw Error('contact_not_verified');
         }
 
+        if (input.submit) {
+          if (!input.contact) throw Error('contact_required');
+          stage='submit';
+          const confirm=page.locator('button[ng-click="confirm.confirm()"]:visible').first();
+          if (await confirm.count() !== 1 || !await confirm.isEnabled()) throw Error('confirm_control_unavailable');
+          // Once a click is attempted the outcome is unknown until independently verified.
+          // Never retry automatically, and never report success based on a click.
+          submissionAttempted=true;
+          await confirm.click({timeout:15000});
+          await page.waitForTimeout(3000);
+          return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'};
+        }
         return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
       if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.slice(0,12).map(({date,time})=>({date,time})),searched_pages:p+1};
@@ -98,7 +111,7 @@ export async function runAvailability(input, wsEndpoint) {
       from=new Date(new Date(lastDate+'T12:00:00Z').getTime()+86400000);
     }
     return {success:true,slots:[],search_exhausted:true};
-  } catch (_) { throw new Error('scheduler_stage_'+stage); } finally { await context.close(); await browser.close(); }
+  } catch (_) { if(submissionAttempted) return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'}; throw new Error('scheduler_stage_'+stage); } finally { await context.close().catch(()=>{}); await browser.close().catch(()=>{}); }
 }
 
 // The portal requires a name and telephone number. The generic Continue screen
