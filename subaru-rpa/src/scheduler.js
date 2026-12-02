@@ -5,11 +5,14 @@ const clean = s => String(s ?? '').trim();
 export async function runAvailability(input, wsEndpoint) {
   const browser = await chromium.connectOverCDP(wsEndpoint);
   const context = await browser.newContext();
+  let stage='start';
   try {
     const page = await context.newPage();
     await page.goto(URL, {waitUntil:'domcontentloaded', timeout:30000});
+    stage='guest';
     const guest = page.getByText('First-time Guests').locator('..').getByRole('link');
     await guest.click();
+    stage='vehicle';
     await page.locator('#newVehicleYear').selectOption({label:input.vehicle_year});
     await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
     await page.locator('#newVehicleModel').selectOption({label:input.vehicle_model}, {timeout:15000});
@@ -20,6 +23,7 @@ export async function runAvailability(input, wsEndpoint) {
     if ((await mileage.inputValue()).replace(/\D/g,'') !== String(input.vehicle_mileage).replace(/^0+/,'')) throw Error('mileage_not_verified');
     await page.getByRole('button',{name:'Begin'}).click();
     await page.waitForURL('**/appt/services', {timeout:30000});
+    stage='services';
     for (const name of input.services) {
       const option = page.getByRole('checkbox',{name,exact:true});
       if (await option.count() !== 1) throw Error('service_not_available');
@@ -32,10 +36,12 @@ export async function runAvailability(input, wsEndpoint) {
     }
     await page.getByRole('button',{name:/^Next/}).first().click();
     await page.waitForURL('**/appt/time', {timeout:30000});
+    stage='transport';
     if (input.transport === 'Wait at Dealership') {
       await page.locator('#selectTransportation .ui-select-match').click();
       await page.getByText('Wait at Dealership',{exact:false}).last().click();
     }
+    stage='calendar';
     const slots = [];
     // Headers contain month/day but no year. Match against actual dates in the
     // bounded forward window; do not infer from the host's local timezone.
@@ -64,5 +70,5 @@ export async function runAvailability(input, wsEndpoint) {
       from=new Date(new Date(lastDate+'T12:00:00Z').getTime()+86400000);
     }
     return {success:true,slots:[],search_exhausted:true};
-  } finally { await context.close(); await browser.close(); }
+  } catch (_) { throw new Error('scheduler_stage_'+stage); } finally { await context.close(); await browser.close(); }
 }
