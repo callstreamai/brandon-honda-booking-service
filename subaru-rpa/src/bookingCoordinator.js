@@ -1,7 +1,9 @@
 // A deliberately unconnected coordinator. A real adapter and durable journal
 // must be verified before it can be used to submit a real appointment.
-export async function coordinateBooking({journal,key,fingerprint,adapter}) {
- const reservation=journal.begin(key,fingerprint);
+// The trusted service must assign a stable operationId for one requested visit.
+// Never accept a caller/model-supplied replacement while its outcome is unknown.
+export async function coordinateBooking({journal,key,fingerprint,operationId,adapter}) {
+ const reservation=journal.begin(key,fingerprint,operationId);
  if(reservation.decision==='conflict') return {success:false,status:'idempotency_conflict'};
  if(reservation.decision==='existing') return {success:false,status:'previous_attempt',previous_state:reservation.state};
  let preflight;
