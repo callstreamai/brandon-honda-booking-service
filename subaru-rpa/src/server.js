@@ -1,0 +1,17 @@
+import express from 'express';
+import {timingSafeEqual} from 'node:crypto';
+import { runAvailability } from './scheduler.js';
+const app=express(); app.use(express.json({limit:'24kb'}));
+const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=120000&blockAds=true` : null;
+if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
+function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'');const b=Buffer.from('Bearer '+secret);if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({success:false,error:'unauthorized'});next();}
+app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
+app.post('/availability',authorize,async(req,res)=>{
+ const x=req.body||{}; const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
+ if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || !/^\d{1,7}$/.test(String(x.vehicle_mileage||'')) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
+ try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed',e.message); res.status(502).json({success:false,error:'scheduler_unavailable'});}
+});
+// Submission deliberately disabled until the portal's definitive success and
+// uncertain-write reconciliation can be observed and verified.
+app.post('/book-service',authorize,(_req,res)=>res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'}));
+app.listen(Number(process.env.PORT||10000),'0.0.0.0');
