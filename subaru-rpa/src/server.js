@@ -66,12 +66,7 @@ if(process.env.RUN_API_PROBE==='true') {
   } catch (_) { console.error('API_PROBE_FAILED'); }
  },500);
 }
-if(process.env.RUN_JOURNAL_TESTS==='true') {
- const {spawn}=await import('node:child_process');
- const tests=spawn(process.execPath,['--test','test/bookingGate.test.js','test/bookingJournal.test.js','test/bookingCoordinator.test.js'],{stdio:'ignore'});
- tests.on('exit',(code,signal)=>console.log('JOURNAL_TEST_RESULT',JSON.stringify({passed:code===0,code,signal})));
- tests.on('error',()=>console.error('JOURNAL_TEST_FAILED'));
-}
+
 if(process.env.RUN_DEPENDENCY_AUDIT==='true') {
  const {spawn}=await import('node:child_process');
  const child=spawn('npm',['audit','--omit=dev','--json'],{stdio:['ignore','pipe','ignore']});let output='';
