@@ -76,7 +76,8 @@ export async function runAvailability(input, wsEndpoint) {
         stage='confirm_review';
         await page.locator('#firstName').waitFor();
         const summary=await page.locator('body').innerText();
-        if(!summary.includes(input.target_time) || !summary.includes(input.transport)) throw Error('selection_not_verified');
+        const dateLabel=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'long',day:'numeric',year:'numeric'}).format(new Date(chosen.date+'T12:00:00Z'));
+        if(!summary.includes(dateLabel) || !summary.includes(input.target_time) || !summary.includes(input.transport) || input.services.some(service=>!summary.includes(service))) throw Error('selection_not_verified');
         return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:{first_name:await page.locator('#firstName').count(),last_name:await page.locator('#lastName').count(),phone:await page.locator('#phoneNumber').count(),email:await page.locator('#emailAddress').count()}};
       }
       if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.slice(0,12).map(({date,time})=>({date,time})),searched_pages:p+1};
