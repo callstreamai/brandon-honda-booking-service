@@ -1,4 +1,5 @@
 import {applyValetAddress,isValet} from './valet.js';
+import {calendarFingerprint,matchingSlots} from './appointmentPreferences.js';
 import { chromium } from 'playwright-core';
 import {accountTypeFor,selectAccountType} from './accountType.js';
 import {resolveServices} from './serviceRecovery.js';
@@ -70,7 +71,7 @@ async function newSession(input) {
   try {context=await browser.newContext({timezoneId:dealer.timezone,viewport:{width:1440,height:1000}});page=await context.newPage();}
   catch {await browser.close().catch(()=>{});throw new Error('Browser context could not be created');}
   page.setDefaultTimeout(12000);
-  const s={browser,context,page,waitForReads:watchReadRequests(page),touched:Date.now(),fingerprint:inputFingerprint(input),vehicleFingerprint:vehicleFingerprint(input),stage:'opening',slots:[],busy:true};
+  const s={browser,context,page,waitForReads:watchReadRequests(page),touched:Date.now(),fingerprint:calendarFingerprint(input),vehicleFingerprint:vehicleFingerprint(input),stage:'opening',slots:[],busy:true};
   try {
     s.receipts=[];s.receiptReads=[];
     page.on('request',request=>{
@@ -160,7 +161,7 @@ async function selectServices(s,input) {
     if(!await checkbox.isChecked())return fail('service_not_selected','The requested service was not selected.');
   }
   input.service_labels=labels.join('|');
-  s.fingerprint=inputFingerprint(input);
+  s.fingerprint=calendarFingerprint(input);
   s.selectedServices=[...labels];
   if([true,'true'].includes(input.completion_fallbacks)){
     s.selectionNote=selectionNote(input,s.selectedVehicle,labels);
@@ -267,8 +268,9 @@ export async function operate(operation,input) {
       if(operation==='book')return await commitTestBooking(s,input);
       return await prepareTestReview(s,input);
     }
-    if(s&&s.vehicleFingerprint===vehicleFingerprint(input)&&(s.stage==='services'||s.stage==='service_location'&&s.serviceFingerprint===serviceFingerprint(input)))s.fingerprint=inputFingerprint(input);
-    if(s&&(s.fingerprint!==inputFingerprint(input)||Date.now()-s.touched>idleMs||s.page.isClosed())) {sessions.delete(key);await close(s);s=null;}
+    if(s&&s.vehicleFingerprint===vehicleFingerprint(input)&&(s.stage==='services'||s.stage==='service_location'&&s.serviceFingerprint===serviceFingerprint(input)))s.fingerprint=calendarFingerprint(input);
+    if(s&&(s.fingerprint!==calendarFingerprint(input)||Date.now()-s.touched>idleMs||s.page.isClosed())) {sessions.delete(key);await close(s);s=null;}
+    const calendarReused=!!s&&s.stage==='calendar';
     if(!s){s=await newSession(input);if(s.success===false)return s;sessions.set(key,s);}
     s.busy=true;s.touched=Date.now();
     if(operation==='prepare'){
@@ -295,13 +297,13 @@ export async function operate(operation,input) {
     const rows=await radios.evaluateAll(xs=>xs.map(r=>({enabled:!r.disabled&&!r.closest('fieldset[disabled]')&&r.getAttribute('aria-disabled')!=='true',label:r.getAttribute('aria-label')||r.closest('label')?.innerText||'',id:r.id})));
     for(const row of rows){if(!row.enabled)continue;const time=parseTimeLabel(row.label);if(time&&(!isValet(input)||(time.minutes>=480&&time.minutes<=900))){slots.push(time.text);s.slotDetails.push({...time,id:row.id});}}
     if(!slots.length && !await s.page.getByText('No service times available during the selected time period.',{exact:false}).count())return fail('calendar_unverified','The current calendar screen could not be verified.');
-    s.slots=[...new Set(slots)];s.date=date;
+    s.slots=matchingSlots([...new Set(slots)],input);s.date=date;
     if(earliest&&!s.slots.length&&attempt<4){do{date=nextDay(date);}while(!isServiceDate(date));continue;}
     // The resolved date becomes authoritative for readback and the final booking request.
     // Match the state returned to Bland. Service preparation may have resolved
     // caller labels before this availability operation consumed that session.
-    s.fingerprint=inputFingerprint({...input,service_labels:s.selectedServices.join('|'),preferred_date:date});
-    return {...readbackFields(input,date),success:true,status:s.slots.length?'availability_found':'no_availability',available_slots:s.slots,preferred_time:[true,'true'].includes(input.completion_fallbacks)?(s.slots.includes(input.preferred_time)?input.preferred_time:s.slots[0]||'none'):undefined,readback_confirmed:false,...([true,'true'].includes(input.completion_fallbacks)?{earliest_requested:false}:{}),preferred_date:date,timezone:dealer.timezone,booking_enabled:false,verified_account_type:s.accountType,verified_vehicle:s.selectedVehicle,scheduler_selection_note:s.selectionNote||'',booking_notes:s.appointmentNotes||input.booking_notes||'',verified_services:s.selectedServices,verified_transport:s.selectedTransport,verified_pickup_address:s.pickupAddress||null,calendar_date_selected:true,searched_dates:searched,service_labels:s.selectedServices.join('|'),service_recovery_used:s.serviceResolution?.service_recovery_used||false,service_recovery_action:s.serviceResolution?.service_recovery_action||'local'};
+    s.fingerprint=calendarFingerprint({...input,service_labels:s.selectedServices.join('|'),preferred_date:date});
+    return {...readbackFields(input,date),success:true,status:s.slots.length?'availability_found':'no_availability',available_slots:s.slots,preferred_time:[true,'true'].includes(input.completion_fallbacks)?(s.slots.includes(input.preferred_time)?input.preferred_time:s.slots[0]||'none'):undefined,readback_confirmed:false,...([true,'true'].includes(input.completion_fallbacks)?{earliest_requested:false}:{}),preferred_date:date,time_preference:input.time_preference||'none',calendar_reused:calendarReused,timezone:dealer.timezone,booking_enabled:false,verified_account_type:s.accountType,verified_vehicle:s.selectedVehicle,scheduler_selection_note:s.selectionNote||'',booking_notes:s.appointmentNotes||input.booking_notes||'',verified_services:s.selectedServices,verified_transport:s.selectedTransport,verified_pickup_address:s.pickupAddress||null,calendar_date_selected:true,searched_dates:searched,service_labels:s.selectedServices.join('|'),service_recovery_used:s.serviceResolution?.service_recovery_used||false,service_recovery_action:s.serviceResolution?.service_recovery_action||'local'};
     }
   } catch(e) {
     if(testOperation&&s&&(s.writeAttempted||s.contactSubmitted)){s.bookingStatus='unknown';return fail('booking_outcome_unknown','Do not retry submission. Verify the existing scheduler session or contact service.',{booking_status:'unknown'});}

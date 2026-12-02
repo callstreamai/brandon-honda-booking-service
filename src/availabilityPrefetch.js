@@ -1,4 +1,5 @@
 import {inputFingerprint,policyDecision,isServiceDate} from './policy.js';
+import {calendarFingerprint} from './appointmentPreferences.js';
 import {readbackFields} from './schedulerChoices.js';
 import {normalizeResponseState} from './responseValues.js';
 import {hasServiceConcern} from './serviceMatch.js';
@@ -19,7 +20,7 @@ export function canPrefetch(input){
  (isServiceDate(input.preferred_date)||yes(input.earliest_requested))&&
  policyDecision(input).action==='schedule';
 }
-export const searchKey=i=>JSON.stringify([inputFingerprint(i),i.preferred_date||null,yes(i.earliest_requested),i.preferred_time||null,i.service_recovery_answer||null]);
+export const searchKey=i=>JSON.stringify([calendarFingerprint(i),i.preferred_date||null,yes(i.earliest_requested),i.preferred_time||null,i.service_recovery_answer||null,i.time_preference||null]);
 export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacity=20}={}){
  const jobs=new Map();
  const prune=()=>{for(const [id,j]of jobs)if(j.finished!==null&&now()-j.finished>ttlMs)jobs.delete(id);};

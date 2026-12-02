@@ -1,3 +1,4 @@
+import {serviceSpeech} from './serviceSpeech.js';
 const normalized=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 export function nearestYears(requested,options){
  return options.filter(x=>/^\d{4}$/.test(x)&&Math.abs(Number(x)-Number(requested))<=5&&Number(x)!==Number(requested)).sort((a,b)=>Math.abs(Number(a)-Number(requested))-Math.abs(Number(b)-Number(requested))||Number(a)-Number(b));
@@ -24,6 +25,7 @@ export function readbackFields(input,date){
  const month=new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{month:'long',timeZone:'UTC'});
  const digits=String(input.caller_phone||'').replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
  return {booking_customer_name:input.customer_account_type==='business'?input.business_name:input.customer_name,
+ service_summary:serviceSpeech(input.service_concern),
  appointment_date_spoken:month+' '+day+suffix,
  transport_readback:input.transport_option==='pickup'?`pickup and delivery at ${input.pickup_address}. Vehicle and keys: ${input.pickup_access}`:input.transport_option==='wait'?'waiting at the dealership':'dropping the vehicle off',
  contact_readback:`Your callback number is ${digits.slice(0,3)}-${digits.slice(3,6)}-${digits.slice(6)}.`};
