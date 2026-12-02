@@ -14,6 +14,7 @@ app.post('/availability',authorize,async(req,res)=>{
 app.post('/prepare-service',authorize,async(req,res)=>{
  const x=req.body||{};
  if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||!/^\d{1,7}$/.test(String(x.vehicle_mileage||''))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
+ if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email)||x.contact.email_confirmed!==true)) return res.status(400).json({success:false,error:'contact_not_confirmed'});
  try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false});} catch(_){console.error('preparation failed');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
 app.post('/customer/lookup',authorize,async(req,res)=>{
@@ -37,7 +38,7 @@ if(process.env.RUN_LOOKUP_PROBE==='true' && process.env.LOOKUP_PROBE_NAME && pro
 if(process.env.RUN_PREPARE_PROBE==='true') {
  const from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const base={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',service_notes:'',from_date,services:['Oil and Filter Change'],transport:'Drop Off Vehicle'};
- (async()=>{try{const a=await runAvailability(base,endpoint); if(!a.slots.length) return console.log('PREPARE_PROBE_NO_SLOTS'); const slot=a.slots[0]; const b=await runAvailability({...base,from_date:slot.date,to_date:slot.date,target_time:slot.time,prepare:true},endpoint); console.log('PREPARE_PROBE_RESULT',JSON.stringify(b));}catch(e){console.error('PREPARE_PROBE_FAILED',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'connection_or_unknown');}})();
+ (async()=>{try{const a=await runAvailability(base,endpoint); if(!a.slots.length) return console.log('PREPARE_PROBE_NO_SLOTS'); const slot=a.slots[0]; const b=await runAvailability({...base,from_date:slot.date,to_date:slot.date,target_time:slot.time,prepare:true,contact:{first_name:'Test',last_name:'Example',phone:'2025550147',email:'test@example.com',email_confirmed:true}},endpoint); console.log('PREPARE_PROBE_RESULT',JSON.stringify(b));}catch(e){console.error('PREPARE_PROBE_FAILED',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'connection_or_unknown');}})();
 }
 if(process.env.RUN_API_PROBE==='true') {
  setTimeout(async()=>{
