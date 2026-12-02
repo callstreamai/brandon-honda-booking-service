@@ -29,6 +29,9 @@ test('first natural email and explicit corrections are saved without verificatio
  r=await recoverEmail({...b,previous_email:r.customer_email,last_user_message:'No, use vince at callstreamai dot com.'},{});assert.equal(r.customer_email,'vince@callstreamai.com');assert.equal(r.email_helper_status,'accepted');
 });
 test('actual call speech and rejected today preserve clean wording and Monday preference',()=>{
- assert.equal(serviceSpeech("I need an oil change. Yeah, I'll do a tire rotation, and I'll get some new wipers as well."),'oil change, tire rotation, and new wipers');
+ assert.equal(serviceSpeech("I need an oil change. Yeah, I'll do a tire rotation, and I'll get some new wipers as well."),'oil change, tire rotation, and new wiper blades');
+ assert.equal(serviceSpeech('Oil change and tire rotation and new wipers. Actually skip the tire rotation. Just oil change and new wiper blades, please.'),'oil change and new wiper blades');
+ assert.equal(serviceSpeech('Oil change and tire rotation and new wipers. Actually skip the tire rotation. Please add the tire rotation back in.'),'oil change, tire rotation, and new wiper blades');
+ assert.equal(serviceSpeech('Oil change and a rattle inside the dashboard.'),'oil change and rattle inside the dashboard');
  assert.equal(appointmentPreferences({scheduling_contract_version:1,last_user_message:"I can't do today. But do you have anything on Monday, December seventh?"},new Date('2026-12-02T18:00:00Z')).preferred_date,'2026-12-07');
 });
