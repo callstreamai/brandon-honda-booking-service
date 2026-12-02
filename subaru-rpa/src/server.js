@@ -1,6 +1,7 @@
 import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
 import { runAvailability, lookupCustomer } from './scheduler.js';
+import { assessBookingRequest, bookingFingerprint } from './bookingGate.js';
 const app=express(); app.use(express.json({limit:'24kb'}));
 const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=120000&blockAds=true` : null;
 if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
@@ -15,7 +16,7 @@ app.post('/prepare-service',authorize,async(req,res)=>{
  const x=req.body||{};
  if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||!/^\d{1,7}$/.test(String(x.vehicle_mileage||''))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
  if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email)||x.contact.email_confirmed!==true)) return res.status(400).json({success:false,error:'contact_not_confirmed'});
- try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false});} catch(_){console.error('preparation failed');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
+ try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false,...(result.status==='ready_not_submitted' && result.contact_entered ? {readback_fingerprint:bookingFingerprint(x,secret)}:{})});} catch(_){console.error('preparation failed');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
 app.post('/customer/lookup',authorize,async(req,res)=>{
  const {name,phone}=req.body||{};
@@ -24,7 +25,7 @@ app.post('/customer/lookup',authorize,async(req,res)=>{
 });
 // Submission deliberately disabled until the portal's definitive success and
 // uncertain-write reconciliation can be observed and verified.
-app.post('/book-service',authorize,(_req,res)=>res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'}));
+app.post('/book-service',authorize,(req,res)=>{const gate=assessBookingRequest(req.body,secret); if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason}); return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});});
 app.listen(Number(process.env.PORT||10000),'0.0.0.0');
 
 if(process.env.RUN_AVAILABILITY_PROBE==='true') {
@@ -50,7 +51,7 @@ if(process.env.RUN_API_PROBE==='true') {
    const response=await fetch(base+'/availability',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+secret},body:JSON.stringify(body)});
    const data=await response.json();
    const write=await fetch(base+'/book-service',{method:'POST',headers:{'authorization':'Bearer '+secret}});
-   console.log('API_PROBE_RESULT',JSON.stringify({unauthorized:reject.status,availability_status:response.status,availability_success:data.success===true,slot_count:Array.isArray(data.slots)?data.slots.length:0,booking_status:write.status}));
+   console.log('API_PROBE_RESULT',JSON.stringify({unauthorized:reject.status,availability_status:response.status,availability_success:data.success===true,slot_count:Array.isArray(data.slots)?data.slots.length:0,booking_gate_status:write.status}));
   } catch (_) { console.error('API_PROBE_FAILED'); }
  },500);
 }
