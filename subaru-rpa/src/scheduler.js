@@ -24,6 +24,10 @@ export async function runAvailability(input, wsEndpoint) {
     await page.getByRole('button',{name:'Begin'}).click();
     await page.waitForURL('**/appt/services', {timeout:30000});
     stage='services';
+    if (process.env.CAPTURE_SCHEDULER_UI === 'true') {
+      const labels = await page.getByRole('checkbox').evaluateAll(xs=>xs.map(x=>({id:x.id, label:(document.querySelector('label[for="'+CSS.escape(x.id)+'"]')?.innerText || '').trim()})));
+      console.log('SERVICE_CATALOG', JSON.stringify(labels));
+    }
     for (const name of input.services) {
       const option = page.getByRole('checkbox',{name,exact:true});
       if (await option.count() !== 1) throw Error('service_not_available');
@@ -85,6 +89,10 @@ export async function runAvailability(input, wsEndpoint) {
           for(const [selector,value] of [['#firstName',input.contact.first_name],['#lastName',input.contact.last_name],['#emailAddress',input.contact.email]]) await page.locator(selector).fill(value);
           const phone=page.locator('#phoneNumber'); await phone.press('ControlOrMeta+a'); await phone.press('Backspace'); await phone.pressSequentially(input.contact.phone);
           if((await phone.inputValue()).replace(/\D/g,'')!==input.contact.phone.replace(/\D/g,'') || await page.locator('#emailAddress').inputValue()!==input.contact.email) throw Error('contact_not_verified');
+        }
+        if (process.env.CAPTURE_SCHEDULER_UI === 'true') {
+          const controls=await page.locator('button, input[type=submit], a.btn').evaluateAll(xs=>xs.filter(x=>x.getClientRects().length).map(x=>({tag:x.tagName, text:(x.innerText||x.value||'').trim(), type:x.getAttribute('type'), id:x.id, disabled:x.disabled, ngClick:x.getAttribute('ng-click')})));
+          console.log('REVIEW_CONTROLS', JSON.stringify(controls));
         }
         return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
