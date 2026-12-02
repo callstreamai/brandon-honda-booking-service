@@ -11,6 +11,11 @@ app.post('/availability',authorize,async(req,res)=>{
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || !/^\d{1,7}$/.test(String(x.vehicle_mileage||'')) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
  try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed'); res.status(502).json({success:false,error:'scheduler_unavailable'});}
 });
+app.post('/prepare-service',authorize,async(req,res)=>{
+ const x=req.body||{};
+ if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||!/^\d{1,7}$/.test(String(x.vehicle_mileage||''))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
+ try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false});} catch(_){console.error('preparation failed');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
+});
 app.post('/customer/lookup',authorize,async(req,res)=>{
  const {name,phone}=req.body||{};
  if(typeof name!=='string'||!name.trim()||name.length>120||typeof phone!=='string'||!/^[0-9]{10}$/.test(phone)) return res.status(400).json({success:false,error:'invalid_request'});
