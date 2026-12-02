@@ -1,0 +1,19 @@
+services:
+  - type: web
+    runtime: node
+    name: subaru-fort-myers-rpa-staging
+    plan: free
+    region: ohio
+    rootDir: subaru-rpa
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: BROWSERLESS_API_KEY
+        fromService:
+          type: web
+          name: brandon-honda-booking-service
+          envVarKey: BROWSERLESS_API_KEY
+      - key: WEBHOOK_SECRET
+        sync: false
