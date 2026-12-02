@@ -29,3 +29,8 @@ if(process.env.RUN_AVAILABILITY_PROBE==='true') {
 }
 
 if(process.env.RUN_LOOKUP_PROBE==='true' && process.env.LOOKUP_PROBE_NAME && process.env.LOOKUP_PROBE_PHONE) lookupCustomer({name:process.env.LOOKUP_PROBE_NAME,phone:process.env.LOOKUP_PROBE_PHONE},endpoint).then(x=>console.log('LOOKUP_PROBE_RESULT',JSON.stringify(x))).catch(()=>console.error('LOOKUP_PROBE_FAILED'));
+if(process.env.RUN_PREPARE_PROBE==='true') {
+ const from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const base={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',service_notes:'',from_date,services:['Oil and Filter Change'],transport:'Drop Off Vehicle'};
+ (async()=>{try{const a=await runAvailability(base,endpoint); if(!a.slots.length) return console.log('PREPARE_PROBE_NO_SLOTS'); const slot=a.slots[0]; const b=await runAvailability({...base,from_date:slot.date,to_date:slot.date,target_time:slot.time,prepare:true},endpoint); console.log('PREPARE_PROBE_RESULT',JSON.stringify(b));}catch(e){console.error('PREPARE_PROBE_FAILED',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'connection_or_unknown');}})();
+}
