@@ -10,7 +10,8 @@ export class BookingJournal {
   this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
    CREATE TABLE IF NOT EXISTS attempts (key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('in_progress','not_submitted','outcome_unknown','confirmed')),
-    evidence TEXT, updated_at TEXT NOT NULL);`);
+    evidence TEXT, updated_at TEXT NOT NULL);
+   CREATE UNIQUE INDEX IF NOT EXISTS attempts_fingerprint_unique ON attempts(fingerprint);`);
  }
  hash(key){return createHmac('sha256',this.secret).update(key).digest('hex');}
  begin(key,fingerprint) {
@@ -19,6 +20,8 @@ export class BookingJournal {
   try {
    const existing=this.db.prepare('SELECT fingerprint,state,evidence FROM attempts WHERE key_hash=?').get(hash);
    if(existing){this.db.exec('COMMIT');if(existing.fingerprint!==fingerprint)return {decision:'conflict'};return {decision:'existing',state:existing.state,evidence:existing.evidence||null};}
+   const same=this.db.prepare('SELECT state,evidence FROM attempts WHERE fingerprint=?').get(fingerprint);
+   if(same){this.db.exec('COMMIT');return {decision:'existing',state:same.state,evidence:same.evidence||null};}
    this.db.prepare('INSERT INTO attempts(key_hash,fingerprint,state,updated_at) VALUES(?,?,?,?)').run(hash,fingerprint,'in_progress',now);
    this.db.exec('COMMIT');return {decision:'started'};
   } catch(e){this.db.exec('ROLLBACK');throw e;}
