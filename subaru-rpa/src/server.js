@@ -18,5 +18,7 @@ app.listen(Number(process.env.PORT||10000),'0.0.0.0');
 
 if(process.env.RUN_AVAILABILITY_PROBE==='true') {
  const from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- runAvailability({vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',services:['Oil and Filter Change'],service_notes:'',transport:'Drop Off Vehicle',from_date},endpoint).then(x=>console.log('PROBE_RESULT',JSON.stringify({success:x.success,slot_count:x.slots.length,first_slot:x.slots[0]||null}))).catch(e=>console.error('PROBE_FAILED',/^scheduler_stage_[a-z]+$/.test(e.message)?e.message:'connection_or_unknown')); 
+ const base={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',service_notes:'',from_date};
+ const cases=[{name:'wait_multi',services:['Oil and Filter Change','*Rotate Tires'],transport:'Wait at Dealership'}, {name:'drop_notes',services:['Brake Concern'],service_notes:'Intermittent noise when braking',transport:'Drop Off Vehicle'}];
+ (async()=>{for(const test of cases){try{const x=await runAvailability({...base,...test},endpoint); console.log('PROBE_RESULT',JSON.stringify({case:test.name,success:x.success,slot_count:x.slots.length,first_slot:x.slots[0]||null}));}catch(e){console.error('PROBE_FAILED',test.name,/^scheduler_stage_[a-z]+$/.test(e.message)?e.message:'connection_or_unknown');}}})();
 }
