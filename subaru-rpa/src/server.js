@@ -76,6 +76,6 @@ if(process.env.RUN_DEPENDENCY_AUDIT==='true') {
  const {spawn}=await import('node:child_process');
  const child=spawn('npm',['audit','--omit=dev','--json'],{stdio:['ignore','pipe','ignore']});let output='';
  child.stdout.on('data',chunk=>{if(output.length<2000000)output+=chunk.toString();});
- child.on('exit',()=>{try{const a=JSON.parse(output);const issues=Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,fixAvailable:!!x.fixAvailable}));console.log('DEPENDENCY_AUDIT',JSON.stringify({counts:a.metadata?.vulnerabilities,issues}));}catch(_){console.error('DEPENDENCY_AUDIT_FAILED');}});
+ child.on('exit',()=>{try{const a=JSON.parse(output);const issues=Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,fixAvailable:x.fixAvailable,via:(x.via||[]).filter(v=>typeof v==='object').map(v=>({name:v.name,range:v.range}))}));console.log('DEPENDENCY_AUDIT',JSON.stringify({counts:a.metadata?.vulnerabilities,issues}));}catch(_){console.error('DEPENDENCY_AUDIT_FAILED');}});
  child.on('error',()=>console.error('DEPENDENCY_AUDIT_FAILED'));
 }
