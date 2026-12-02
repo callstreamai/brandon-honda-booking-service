@@ -10,7 +10,7 @@ export async function runAvailability(input, wsEndpoint) {
     const page = await context.newPage();
     await page.goto(URL, {waitUntil:'domcontentloaded', timeout:30000});
     stage='guest';
-    const guest = page.getByText('First-time Guests').locator('..').getByRole('link');
+    const guest = page.locator('a.btn-start-new');
     await guest.click();
     stage='vehicle';
     await page.locator('#newVehicleYear').selectOption({label:input.vehicle_year});
