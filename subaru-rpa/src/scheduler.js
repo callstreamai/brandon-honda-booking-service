@@ -40,6 +40,8 @@ export async function runAvailability(input, wsEndpoint) {
     if (input.transport === 'Wait at Dealership') {
       await page.locator('#selectTransportation .ui-select-match').click();
       await page.getByText('Wait at Dealership',{exact:false}).last().click();
+      await page.waitForLoadState('networkidle',{timeout:15000});
+      if (!/Wait at Dealership/.test(await page.locator('#selectTransportation .ui-select-match').innerText())) throw Error('transport_not_verified');
     }
     stage='calendar';
     const slots = [];
@@ -60,10 +62,25 @@ export async function runAvailability(input, wsEndpoint) {
         for(let day=0;day<100;day++) { let d=new Date(from.getTime()+day*86400000); const label=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}).format(d).replace(',',''); if(label===snap.headings[col]) {date=d.toISOString().slice(0,10);break;} }
         if(!date) throw Error('calendar_date_ambiguous');
         lastDate = date;
-        for (const row of snap.rows) if(row[col]) slots.push({date,time:clean(row[col])});
+        for (let rowIndex=0;rowIndex<snap.rows.length;rowIndex++) { const row=snap.rows[rowIndex]; if(row[col]) slots.push({date,time:clean(row[col]),rowIndex,col}); }
       }
       const selected=slots.filter(s=>s.date>=input.from_date && (!input.to_date || s.date<=input.to_date));
-      if(selected.length || (input.to_date && lastDate>input.to_date)) return {success:true,slots:selected.slice(0,12),searched_pages:p+1};
+      const chosen=input.prepare ? selected.find(s=>s.date===input.from_date && s.time===input.target_time) : null;
+      if (chosen) {
+        stage='select_slot';
+        await page.locator('#portal-chiclet-table tbody tr').nth(chosen.rowIndex).locator('td[ng-repeat]').nth(chosen.col).locator('button').click();
+        await page.getByRole('button',{name:/^Next/}).first().click();
+        const dialog=page.getByRole('button',{name:'OK',exact:true});
+        if(await dialog.isVisible().catch(()=>false)) await dialog.click();
+        await page.waitForURL('**/appt/confirm',{timeout:15000});
+        stage='confirm_review';
+        await page.locator('#firstName').waitFor();
+        const summary=await page.locator('body').innerText();
+        if(!summary.includes(input.target_time) || !summary.includes(input.transport)) throw Error('selection_not_verified');
+        return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:{first_name:await page.locator('#firstName').count(),last_name:await page.locator('#lastName').count(),phone:await page.locator('#phoneNumber').count(),email:await page.locator('#emailAddress').count()}};
+      }
+      if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.slice(0,12).map(({date,time})=>({date,time})),searched_pages:p+1};
+      if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
       const old=snap.headings.join('|');
       await page.locator('#portal-chiclet-table-header button[title="Next"]').click();
       await page.waitForFunction(old=>[...document.querySelectorAll('#portal-chiclet-table-header th[ng-repeat]')].map(x=>x.innerText.replace(/\s+/g,' ').trim()).join('|')!==old,old,{timeout:12000});
@@ -71,4 +88,24 @@ export async function runAvailability(input, wsEndpoint) {
     }
     return {success:true,slots:[],search_exhausted:true};
   } catch (_) { throw new Error('scheduler_stage_'+stage); } finally { await context.close(); await browser.close(); }
+}
+
+// The portal requires a name and telephone number. The generic Continue screen
+// observed during discovery does not prove that a customer matched.
+export async function lookupCustomer({name,phone}, wsEndpoint) {
+  const browser=await chromium.connectOverCDP(wsEndpoint);
+  const context=await browser.newContext();
+  try {
+    const page=await context.newPage();
+    await page.goto(URL,{waitUntil:'domcontentloaded',timeout:30000});
+    await page.locator('a.btn-start-return').click();
+    await page.locator('#fullName').fill(name);
+    const phoneInput=page.locator('#phoneNumber');
+    await phoneInput.fill('');
+    await phoneInput.pressSequentially(phone);
+    if ((await phoneInput.inputValue()).replace(/\D/g,'') !== phone.replace(/\D/g,'')) throw Error('phone_not_verified');
+    await page.getByRole('button',{name:/Search/}).click();
+    await page.getByRole('link',{name:'Continue',exact:true}).waitFor({timeout:20000});
+    return {success:true,status:'lookup_completed_identity_unverified',found:null};
+  } finally { await context.close(); await browser.close(); }
 }
