@@ -51,7 +51,7 @@ if(process.env.RUN_API_PROBE==='true') {
    const base=`http://127.0.0.1:${Number(process.env.PORT||10000)}`;
    const reject=await fetch(base+'/availability',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
    const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-   const body={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',services:['Oil and Filter Change'],transport:'Drop Off Vehicle',from_date:date};
+   const body={vehicle_year:'2024',vehicle_make:'Subaru',vehicle_model:'Outback',vehicle_mileage:'20000',services:'Oil and Filter Change',transport:'Drop Off Vehicle',from_date:date};
    const response=await fetch(base+'/availability',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+secret},body:JSON.stringify(body)});
    const data=await response.json();
    let preparedStatus=null, writeStatus=null, changedStatus=null;
