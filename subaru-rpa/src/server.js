@@ -7,15 +7,17 @@ const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API
 if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
 function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'');const b=Buffer.from('Bearer '+secret);if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({success:false,error:'unauthorized'});next();}
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
+// Voice pathway sends exact scheduler labels separated by |; retain array support.
+function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return x;}
 app.post('/availability',authorize,async(req,res)=>{
- const x={...(req.body||{})};
+ const x=normalizeRequest(req.body);
  if (!x.from_date) x.from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || !/^\d{1,7}$/.test(String(x.vehicle_mileage||'')) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
  try {res.json(await runAvailability(x,endpoint));} catch(e) {console.error('availability failed'); res.status(502).json({success:false,error:'scheduler_unavailable'});}
 });
 app.post('/prepare-service',authorize,async(req,res)=>{
- const x=req.body||{};
+ const x=normalizeRequest(req.body);
  if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||!/^\d{1,7}$/.test(String(x.vehicle_mileage||''))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
  if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email)||x.contact.email_confirmed!==true)) return res.status(400).json({success:false,error:'contact_not_confirmed'});
  try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false,...(result.status==='ready_not_submitted' && result.contact_entered ? {readback_fingerprint:bookingFingerprint(x,secret)}:{})});} catch(_){console.error('preparation failed');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
@@ -27,7 +29,7 @@ app.post('/customer/lookup',authorize,async(req,res)=>{
 });
 // Submission deliberately disabled until the portal's definitive success and
 // uncertain-write reconciliation can be observed and verified.
-app.post('/book-service',authorize,(req,res)=>{const gate=assessBookingRequest(req.body,secret); if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason}); return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});});
+app.post('/book-service',authorize,(req,res)=>{const gate=assessBookingRequest(normalizeRequest(req.body),secret); if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason}); return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});});
 app.listen(Number(process.env.PORT||10000),'0.0.0.0');
 
 if(process.env.RUN_AVAILABILITY_PROBE==='true') {
