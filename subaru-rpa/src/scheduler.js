@@ -1,0 +1,67 @@
+import { chromium } from 'playwright-core';
+
+const URL = 'https://ftmyerssubaru.myvehiclesite.com/appt/?theme=default';
+const clean = s => String(s ?? '').trim();
+export async function runAvailability(input, wsEndpoint) {
+  const browser = await chromium.connectOverCDP(wsEndpoint);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(URL, {waitUntil:'domcontentloaded', timeout:30000});
+    const guest = page.getByText('First-time Guests').locator('..').getByRole('link');
+    await guest.click();
+    await page.locator('#newVehicleYear').selectOption({label:input.vehicle_year});
+    await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
+    await page.locator('#newVehicleModel').selectOption({label:input.vehicle_model}, {timeout:15000});
+    const mileage = page.locator('#newVehicleMileage');
+    await mileage.fill('');
+    await mileage.pressSequentially(String(input.vehicle_mileage));
+    if ((await mileage.inputValue()).replace(/\D/g,'') !== String(input.vehicle_mileage).replace(/^0+/,'')) throw Error('mileage_not_verified');
+    await page.getByRole('button',{name:'Begin'}).click();
+    await page.waitForURL('**/appt/services', {timeout:30000});
+    for (const name of input.services) {
+      const option = page.getByRole('checkbox',{name,exact:true});
+      if (await option.count() !== 1) throw Error('service_not_available');
+      await option.check();
+    }
+    if (input.service_notes) {
+      const text = page.locator('textarea');
+      if (await text.count() !== 1) throw Error('general_request_field_ambiguous');
+      await text.fill(input.service_notes);
+    }
+    await page.getByRole('button',{name:/^Next/}).first().click();
+    await page.waitForURL('**/appt/time', {timeout:30000});
+    if (input.transport === 'Wait at Dealership') {
+      await page.locator('#selectTransportation .ui-select-match').click();
+      await page.getByText('Wait at Dealership',{exact:false}).last().click();
+    }
+    const slots = [];
+    // Headers contain month/day but no year. Match against actual dates in the
+    // bounded forward window; do not infer from the host's local timezone.
+    const today = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    let from = new Date(today + 'T12:00:00Z');
+    for (let p=0; p<24; p++) {
+      await page.locator('#portal-chiclet-table-header th[ng-repeat]').first().waitFor({timeout:15000});
+      const snap = await page.evaluate(() => ({
+        headings:[...document.querySelectorAll('#portal-chiclet-table-header th[ng-repeat]')].map(x=>x.innerText.replace(/\s+/g,' ').trim()),
+        rows:[...document.querySelectorAll('#portal-chiclet-table tbody tr')].map(tr=>[...tr.querySelectorAll('td[ng-repeat]')].map(td=>{const b=td.querySelector('button');return b && !b.disabled && !b.classList.contains('hidden') && b.classList.contains('btn-success') ? b.innerText.trim():null;}))
+      }));
+      if(snap.headings.length!==4 || snap.rows.some(r=>r.length!==4)) throw Error('calendar_layout_changed');
+      let lastDate = null;
+      for(let col=0;col<4;col++) {
+        let date = null;
+        for(let day=0;day<100;day++) { let d=new Date(from.getTime()+day*86400000); const label=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}).format(d).replace(',',''); if(label===snap.headings[col]) {date=d.toISOString().slice(0,10);break;} }
+        if(!date) throw Error('calendar_date_ambiguous');
+        lastDate = date;
+        for (const row of snap.rows) if(row[col]) slots.push({date,time:clean(row[col])});
+      }
+      const selected=slots.filter(s=>s.date>=input.from_date && (!input.to_date || s.date<=input.to_date));
+      if(selected.length || (input.to_date && lastDate>input.to_date)) return {success:true,slots:selected.slice(0,12),searched_pages:p+1};
+      const old=snap.headings.join('|');
+      await page.locator('#portal-chiclet-table-header button[title="Next"]').click();
+      await page.waitForFunction(old=>[...document.querySelectorAll('#portal-chiclet-table-header th[ng-repeat]')].map(x=>x.innerText.replace(/\s+/g,' ').trim()).join('|')!==old,old,{timeout:12000});
+      from=new Date(new Date(lastDate+'T12:00:00Z').getTime()+86400000);
+    }
+    return {success:true,slots:[],search_exhausted:true};
+  } finally { await context.close(); await browser.close(); }
+}
