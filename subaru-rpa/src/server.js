@@ -79,3 +79,19 @@ if(process.env.RUN_DEPENDENCY_AUDIT==='true') {
  child.on('exit',()=>{try{const a=JSON.parse(output);const issues=Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,fixAvailable:x.fixAvailable,via:(x.via||[]).filter(v=>typeof v==='object').map(v=>({name:v.name,range:v.range}))}));console.log('DEPENDENCY_AUDIT',JSON.stringify({counts:a.metadata?.vulnerabilities,issues}));}catch(_){console.error('DEPENDENCY_AUDIT_FAILED');}});
  child.on('error',()=>console.error('DEPENDENCY_AUDIT_FAILED'));
 }
+if(process.env.RUN_LOCK_REMEDIATION==='true') {
+ const {mkdtempSync,readFileSync,writeFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os'); const {join}=await import('node:path'); const {spawnSync}=await import('node:child_process');
+ const dir=mkdtempSync(join(tmpdir(),'subaru-lock-'));const env={PATH:process.env.PATH,HOME:dir};
+ try {
+  const manifest=JSON.parse(readFileSync('package.json','utf8')); for(const k of ['helmet','morgan','zod'])delete manifest.dependencies[k];
+  writeFileSync(join(dir,'package.json'),JSON.stringify(manifest,null,2)+'\n');writeFileSync(join(dir,'package-lock.json'),readFileSync('package-lock.json'));
+  const update=spawnSync('npm',['install','--package-lock-only','--ignore-scripts','--no-audit'],{cwd:dir,env,encoding:'utf8',timeout:45000});
+  if(update.status!==0)throw Error('install_failed');
+  const fix=spawnSync('npm',['audit','fix','--package-lock-only','--ignore-scripts','--omit=dev'],{cwd:dir,env,encoding:'utf8',timeout:45000});
+  const audit=spawnSync('npm',['audit','--omit=dev','--json'],{cwd:dir,env,encoding:'utf8',timeout:45000});
+  const result=JSON.parse(audit.stdout||'{}');let encoded=readFileSync(join(dir,'package-lock.json')).toString('base64');let chunks=encoded.match(/.{1,4000}/g)||[];
+  console.log('LOCK_REMEDIATION_META',JSON.stringify({install:update.status,fix:fix.status,audit:audit.status,counts:result.metadata?.vulnerabilities,chunks:chunks.length}));
+  chunks.forEach((chunk,i)=>console.log('LOCK_REMEDIATION_CHUNK '+i+' '+chunk));
+ } catch(_) {console.error('LOCK_REMEDIATION_FAILED');} finally {rmSync(dir,{recursive:true,force:true});}
+}
