@@ -2,7 +2,7 @@
 // booking payload and advisor notes. Do not infer repairs from symptoms.
 export function serviceSpeech(value){
  const phrases=String(value||'').replace(/\b(?:uh|um|oh|yeah|yep)\b[,.]?/gi,' ')
-  .replace(/\b(?:i(?:'ll| will) (?:get|need|want)(?: some)?|i (?:need|want|would like)(?: to get)?|can (?:you|i) (?:get|have)|please (?:add|check)|as well|also)\b/gi,' ')
+  .replace(/\b(?:i(?:'ll| will) (?:get|need|want|do)(?: some)?|i (?:need|want|would like)(?: to get)?|can (?:you|i) (?:get|have)|please (?:add|check)|as well|also)\b/gi,' ')
   .replace(/\b(?:and a|and an)\b/gi,'and').replace(/\s+/g,' ').trim()
   .split(/[.!;]+|,|\band\b/).map(x=>x.trim().replace(/^(?:and\s+)?(?:a|an|some)\s+/i,'').trim()).filter(Boolean);
  const unique=[...new Set(phrases)];

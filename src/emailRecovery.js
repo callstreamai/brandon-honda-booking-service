@@ -2,7 +2,7 @@ export const validEmail=x=>typeof x==='string'&&x.length<=254&&/^[A-Za-z0-9.!#$%
 export const spokenEmail=x=>String(x).split('').map(c=>({'@':' at ','.':' dot ','-':' dash ','_':' underscore ','+':' plus '}[c]||c+' ')).join('').replace(/\s+/g,' ').trim();
 const attempts=new Map();
 const digits={zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9'};
-const unframe=value=>String(value||'').trim().replace(/^(?:no[,.]?\s*)?(?:(?:it(?:'s| is)|that(?:'s| is)|my email is|use|please use)[.,]?\s+)/i,'').replace(/[.!?]+$/,'');
+const unframe=value=>String(value||'').trim().replace(/^(?:no[,.]?\s*)?(?:(?:it(?:'s| is)(?: going to be)?|that(?:'s| is)|my email is|use|please use)[.,]?\s+)/i,'').replace(/[.!?]+$/,'');
 function emailPart(value){
  const text=value.toLowerCase().replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/g,x=>digits[x]).replace(/\bdot\b/g,'.').replace(/\bdash\b/g,'-').replace(/\bunderscore\b/g,'_').replace(/\bplus\b/g,'+').replace(/\b([a-z0-9])[,.](?=\s+[a-z0-9](?:\b|\s))/g,'$1').replace(/,/g,' ').trim().replace(/[.!?]+$/,'');
  const chunks=text.split(/[.\-_+]/);

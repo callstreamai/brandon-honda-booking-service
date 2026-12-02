@@ -25,3 +25,34 @@ export function closestServiceCategories(concern,menu){
  if(selected.includes('The Works®'))selected=selected.filter(label=>!['Oil Change','Tire Rotation'].includes(label));
  return selected;
 }
+
+// Match each explicitly named service independently. Unmatched conversational
+// words or another concern must not erase the services that do match. The full
+// concern is retained separately in the advisor's notes.
+export function selectNamedServices(concern,menu){
+ const rules=[
+  ['The Works®',/\bthe works\b/gi],
+  ['Oil Change',/\b(?:oil (?:and filter )?(?:change|service)|change (?:the |my )?oil)\b/gi],
+  ['Tire Rotation',/\b(?:tire rotation|rotat(?:e|ing) (?:the |my )?tires)\b/gi],
+  ['Wipers',/\b(?:windshield )?wiper(?:s|\s*blades?)?\b/gi],
+  ['Battery',/\bbattery\b/gi],
+  ['Brakes',/\bbrakes?\b/gi],
+  ['Wheel Alignment',/\b(?:wheel )?alignment\b/gi],
+  ['Cooling',/\b(?:cooling(?: system)?|coolant)\b/gi],
+  ['Filters',/\b(?:(?:cabin|air|engine air) filters?|filters)\b/gi],
+  ['Lights',/\b(?:headlights?|taillights?|light bulbs?|lights)\b/gi],
+  ['Tire Repair/Replace',/\b(?:flat tire|tire repair|tire replacement|new tires|replace (?:the |my )?tires)\b/gi],
+  ['CHECK ENGINE LAMP IS ON',/\bcheck engine (?:light|lamp)(?: is on)?\b/gi]
+ ];
+ const text=String(concern||'');const selected=[];
+ for(const[label,re]of rules){
+  if(!menu.includes(label))continue;
+  let wanted=false;
+  for(const match of text.matchAll(re)){
+   const prefix=text.slice(0,match.index).split(/[.!?;,]|\b(?:but|and|instead)\b/i).at(-1);
+   wanted=!/\b(?:no|not|don.t|do not|skip|remove|cancel|without)\b/i.test(prefix);
+  }
+  if(wanted)selected.push(label);
+ }
+ return selected.includes('The Works®')?selected.filter(x=>!['Oil Change','Tire Rotation'].includes(x)):selected;
+}

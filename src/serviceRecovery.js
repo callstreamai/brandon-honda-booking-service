@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {diagnosisLabel} from './manualConcern.js';
-import {matchNamedServices,closestServiceCategories,hasServiceConcern} from './serviceMatch.js';
+import {matchNamedServices,selectNamedServices,closestServiceCategories,hasServiceConcern} from './serviceMatch.js';
 const calls=new Map();
 const schema={type:'object',additionalProperties:false,properties:{action:{type:'string',enum:['match','clarify','staff']},labels:{type:'array',items:{type:'string'}},question:{type:['string','null']},reason:{type:'string'}},required:['action','labels','question','reason']};
 const unresolvedSymptoms=text=>/\b(shak\w*|vibrat\w*|pull\w*|noise|noises|leak\w*|overheat\w*|stall\w*|diagnos\w*)\b|check engine|won.t start|no start/i.test(text);
@@ -23,11 +23,12 @@ export function validateServiceAdvice(input,menu,result){
 }
 export async function resolveServices(input,menu,env=process.env,fetchImpl=fetch,capabilities={}){
  if(!hasServiceConcern(input.service_concern))return {status:'service_clarification_required',service_recovery_used:false,service_recovery_action:'clarify',service_recovery_question:'What service or concern would you like us to address?'};
- const local=matchNamedServices(input.service_concern,menu);
+ const actualFirst=Number(input.service_matching_version)>=1;
+ const local=actualFirst?selectNamedServices(input.service_concern,menu):matchNamedServices(input.service_concern,menu);
  // On this dealer's live scheduler the named check-engine tile targets a
  // different calendar with no returned slots. The observed General Diagnosis
  // intake accepts the same symptom and preserves its exact description.
- if([true,'true'].includes(input.completion_fallbacks)&&capabilities.manualConcern===true&&local.length===1&&local[0]==='CHECK ENGINE LAMP IS ON')return {status:'services_resolved',service_labels:[diagnosisLabel],service_recovery_used:false,service_recovery_action:'manual_description',service_recovery_question:null};
+ if(!actualFirst&&[true,'true'].includes(input.completion_fallbacks)&&capabilities.manualConcern===true&&local.length===1&&local[0]==='CHECK ENGINE LAMP IS ON')return {status:'services_resolved',service_labels:[diagnosisLabel],service_recovery_used:false,service_recovery_action:'manual_description',service_recovery_question:null};
  if(local.length)return {status:'services_resolved',service_labels:local,service_recovery_used:false,service_recovery_action:'local',service_recovery_question:null};
  // Capability is observed in this browser session, never supplied by the caller/model.
  if(capabilities.manualConcern===true&&String(input.service_concern||'').trim())return {status:'services_resolved',service_labels:[diagnosisLabel],service_recovery_used:false,service_recovery_action:'manual_description',service_recovery_question:null};

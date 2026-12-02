@@ -23,10 +23,10 @@ export function appointmentPreferences(input,now=new Date()){
  const weekday=reply.match(new RegExp('\\b('+dayNames.join('|')+')\\b'));
  if(explicit)date=explicit[1];
  else if(month){let y=Number(month[3]||local.slice(0,4));let d=new Date(Date.UTC(y,months.indexOf(month[1]),Number(month[2]),12));if(!month[3]&&d<today)d.setUTCFullYear(++y);if(d.getUTCDate()===Number(month[2]))date=iso(d);}
+ else if(weekday){let delta=(dayNames.indexOf(weekday[1])-today.getUTCDay()+7)%7;if(delta===0&&!/\bthis\b/.test(reply))delta=7;date=iso(add(today,delta));}
  else if(/\bday after tomorrow\b/.test(reply))date=iso(add(today,2));
  else if(/\btomorrow\b/.test(reply))date=iso(add(today,1));
  else if(/\btoday\b/.test(reply))date=local;
- else if(weekday){let delta=(dayNames.indexOf(weekday[1])-today.getUTCDay()+7)%7;if(delta===0&&!/\bthis\b/.test(reply))delta=7;date=iso(add(today,delta));}
  if(date){out.preferred_date=date;out.earliest_requested=false;out.preferred_time=null;}
  const time=reply.match(/\b(after|before|at|around)\s+(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?m\.?/);
  if(time){out.time_preference=`${time[1]==='around'?'at':time[1]} ${time[2]}:${time[3]||'00'} ${time[4]}.m.`;out.preferred_time=null;}
