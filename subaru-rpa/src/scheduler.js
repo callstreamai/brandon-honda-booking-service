@@ -1,8 +1,44 @@
 import { chromium } from 'playwright-core';
+import {randomUUID} from 'node:crypto';
+import {bookingFingerprint} from './bookingGate.js';
+
+const preparedSessions = new Map();
+async function closeSession(s) {clearTimeout(s.timer);await s.context.close().catch(()=>{});await s.browser.close().catch(()=>{});}
+async function submitPrepared(s, input) {
+ const {page, chosen, dateLabel}=s;
+ let attempted=false;
+ try {
+           if (!input.contact) throw Error('contact_required');
+
+          const confirm=page.locator('button[ng-click="confirm.confirm()"]:visible').first();
+          if (await confirm.count() !== 1 || !await confirm.isEnabled()) throw Error('confirm_control_unavailable');
+          // Once a click is attempted the outcome is unknown until independently verified.
+          // Never retry automatically, and never report success based on a click.
+          attempted=true;
+          page.on('response', response=>{ try { const req=response.request(); if(req.method()!=='GET') console.log('SUBMISSION_RESPONSE',JSON.stringify({method:req.method(),path:new URL(response.url()).pathname,status:response.status()})); } catch (_) {} });
+          await confirm.click({timeout:15000,noWaitAfter:true});
+          await page.waitForFunction(() => /Appointment Confirmed!/i.test(document.body.innerText), {timeout:15000});
+          const visible=(await page.locator('body').innerText()).slice(0,12000);
+          const lower=visible.toLowerCase();
+          const verified=/\bAppointment Confirmed!/i.test(visible) && visible.includes(dateLabel) && visible.includes(input.target_time) && visible.includes(input.transport) && lower.includes(`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`.toLowerCase()) && input.services.every(service=>visible.includes(service)) && lower.includes(input.contact.email.toLowerCase()) && lower.includes(input.contact.first_name.toLowerCase()) && lower.includes(input.contact.last_name.toLowerCase());
+          if(verified) return {success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
+          return {success:false,status:'outcome_unknown',message:'Submission attempted; confirmation details could not be verified. Do not retry automatically.'};
+
+ } catch(e) {return {success:false,status:attempted?'outcome_unknown':'not_submitted',message:attempted?'Submission attempted; confirmation unverified. Do not retry.':'Prepared session is unavailable; review again before booking.'};}
+ finally {await closeSession(s);}
+}
+
 
 const SCHEDULER_URL = 'https://ftmyerssubaru.myvehiclesite.com/appt/?theme=default';
 const clean = s => String(s ?? '').trim();
 export async function runAvailability(input, wsEndpoint) {
+  if(input.submit && input.prepared_session_id) {
+    const s=preparedSessions.get(input.prepared_session_id);
+    if(!s || s.fingerprint!==bookingFingerprint(input,process.env.WEBHOOK_SECRET)) return {success:false,status:'not_submitted',message:'Prepared session expired or details changed; review again.'};
+    preparedSessions.delete(input.prepared_session_id);
+    return submitPrepared(s,input);
+  }
+  let retained=false;
   const browser = await chromium.connectOverCDP(wsEndpoint);
   const context = await browser.newContext();
   let stage='start';
@@ -96,24 +132,17 @@ export async function runAvailability(input, wsEndpoint) {
           if((await phone.inputValue()).replace(/\D/g,'')!==input.contact.phone.replace(/\D/g,'') || await page.locator('#emailAddress').inputValue()!==input.contact.email) throw Error('contact_not_verified');
         }
 
-        if (input.submit) {
-          if (!input.contact) throw Error('contact_required');
-          stage='submit';
-          const confirm=page.locator('button[ng-click="confirm.confirm()"]:visible').first();
-          if (await confirm.count() !== 1 || !await confirm.isEnabled()) throw Error('confirm_control_unavailable');
-          // Once a click is attempted the outcome is unknown until independently verified.
-          // Never retry automatically, and never report success based on a click.
-          submissionAttempted=true;
-          page.on('response', response=>{ try { const req=response.request(); if(req.method()!=='GET') console.log('SUBMISSION_RESPONSE',JSON.stringify({method:req.method(),path:new URL(response.url()).pathname,status:response.status()})); } catch (_) {} });
-          await confirm.click({timeout:15000,noWaitAfter:true});
-          await page.waitForTimeout(6000);
-          const visible=(await page.locator('body').innerText()).slice(0,12000);
-          const lower=visible.toLowerCase();
-          const verified=/\bAppointment Confirmed!/i.test(visible) && visible.includes(dateLabel) && visible.includes(input.target_time) && visible.includes(input.transport) && lower.includes(`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`.toLowerCase()) && input.services.every(service=>visible.includes(service)) && lower.includes(input.contact.email.toLowerCase()) && lower.includes(input.contact.first_name.toLowerCase()) && lower.includes(input.contact.last_name.toLowerCase());
-          if(verified) return {success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
-          return {success:false,status:'outcome_unknown',message:'Submission attempted; confirmation details could not be verified. Do not retry automatically.'};
+        if(input.submit) {retained=true;return submitPrepared({page,browser,context,chosen,dateLabel},input);}
+        let prepared_session_id;
+        if(input.contact) {
+          prepared_session_id=randomUUID();
+          const s={page,browser,context,chosen,dateLabel,fingerprint:bookingFingerprint(input,process.env.WEBHOOK_SECRET)};
+          s.timer=setTimeout(()=>{preparedSessions.delete(prepared_session_id);closeSession(s);},90000);
+          s.timer.unref();
+          preparedSessions.set(prepared_session_id,s);
+          retained=true;
         }
-        return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
+        return {success:false,status:'ready_not_submitted',prepared_session_id,slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
       if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.map(({date,time})=>({date,time})),coverage_start:input.from_date,coverage_end:input.to_date && input.to_date<lastDate ? input.to_date : lastDate,searched_pages:p+1};
       if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
@@ -134,7 +163,7 @@ export async function runAvailability(input, wsEndpoint) {
       return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'};
     }
     throw new Error('scheduler_stage_'+stage);
-  } finally { await context.close().catch(()=>{}); await browser.close().catch(()=>{}); }
+  } finally { if(!retained) {await context.close().catch(()=>{}); await browser.close().catch(()=>{});} }
 }
 
 // The portal requires a name and telephone number. The generic Continue screen
