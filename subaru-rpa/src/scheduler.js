@@ -113,6 +113,7 @@ export async function runAvailability(input, wsEndpoint) {
       if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
       const old=snap.headings.join('|');
       stage='calendar_next';
+      console.log('CALENDAR_CONTROLS',JSON.stringify(await page.locator('#portal-chiclet-table-header button').evaluateAll(xs=>xs.map(x=>({title:x.getAttribute('title'),aria:x.getAttribute('aria-label'),text:x.innerText,disabled:x.disabled,html:x.outerHTML.slice(0,700)})))));
       await page.locator('#portal-chiclet-table-header button[title="Next"]').click({timeout:12000});
       stage='calendar_wait';
       await page.waitForFunction(old=>[...document.querySelectorAll('#portal-chiclet-table-header th[ng-repeat]')].map(x=>x.innerText.replace(/\s+/g,' ').trim()).join('|')!==old,old,{timeout:12000});
