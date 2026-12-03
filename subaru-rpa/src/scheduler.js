@@ -98,6 +98,7 @@ export async function runAvailability(input, wsEndpoint) {
           // Once a click is attempted the outcome is unknown until independently verified.
           // Never retry automatically, and never report success based on a click.
           submissionAttempted=true;
+          page.on('response', response=>{ try { const req=response.request(); if(req.method()!=='GET') console.log('SUBMISSION_RESPONSE',JSON.stringify({method:req.method(),path:new URL(response.url()).pathname,status:response.status()})); } catch (_) {} });
           await confirm.click({timeout:15000,noWaitAfter:true});
           await page.waitForTimeout(6000);
           const visible=(await page.locator('body').innerText()).slice(0,5000);
@@ -118,6 +119,7 @@ export async function runAvailability(input, wsEndpoint) {
     if(submissionAttempted) {
       const diagnostic={stage,error_type:error?.name||'Error',page_closed:page?.isClosed()??null,path:null};
       try { diagnostic.path=new URL(page.url()).pathname; } catch (_) {}
+      try { const body=await page.locator('body').innerText({timeout:2500}); diagnostic.visible_text=body.slice(0,3000).replaceAll(input.contact?.email||'__absent__','[email]').replaceAll(input.contact?.first_name||'__absent__','[name]').replaceAll(input.contact?.last_name||'__absent__','[name]').replace(/(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/g,'[phone]'); } catch (_) {}
       console.error('SUBMISSION_UNCERTAIN',JSON.stringify(diagnostic));
       return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'};
     }
