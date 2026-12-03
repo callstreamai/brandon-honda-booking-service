@@ -88,6 +88,7 @@ export async function runAvailability(input, wsEndpoint) {
         if(!summary.includes(dateLabel) || !summary.includes(input.target_time) || !summary.includes(input.transport) || input.services.some(service=>!summary.includes(service))) throw Error('selection_not_verified');
         const fields={first_name:await page.locator('#firstName').count(),last_name:await page.locator('#lastName').count(),phone:await page.locator('#phoneNumber').count(),email:await page.locator('#emailAddress').count()};
         if(Object.values(fields).some(n=>n!==1)) throw Error('contact_form_changed');
+        console.log('EMAIL_FIELD_RULES', JSON.stringify(await page.locator('#emailAddress').evaluate(e => ({required:e.required, ariaRequired:e.getAttribute('aria-required'), ngRequired:e.getAttribute('ng-required'), pattern:e.getAttribute('pattern'), validity:e.validity.valid, outer:e.outerHTML.replace(/value="[^"]*"/g,'value=""')}))));
         if(input.contact) {
           stage='contact';
           for(const [selector,value] of [['#firstName',input.contact.first_name],['#lastName',input.contact.last_name],['#emailAddress',input.contact.email]]) await page.locator(selector).fill(value);
