@@ -112,7 +112,9 @@ export async function runAvailability(input, wsEndpoint) {
       if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.slice(0,12).map(({date,time})=>({date,time})),searched_pages:p+1};
       if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
       const old=snap.headings.join('|');
-      await page.locator('#portal-chiclet-table-header button[title="Next"]').click();
+      stage='calendar_next';
+      await page.locator('#portal-chiclet-table-header button[title="Next"]').click({timeout:12000});
+      stage='calendar_wait';
       await page.waitForFunction(old=>[...document.querySelectorAll('#portal-chiclet-table-header th[ng-repeat]')].map(x=>x.innerText.replace(/\s+/g,' ').trim()).join('|')!==old,old,{timeout:12000});
       from=new Date(new Date(lastDate+'T12:00:00Z').getTime()+86400000);
     }
