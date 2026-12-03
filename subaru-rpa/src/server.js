@@ -33,7 +33,7 @@ app.post('/book-service',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body); const gate=assessBookingRequest(x,secret);
  if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason});
  if(process.env.ENABLE_LIVE_BOOKING!=='true')return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});
- try {const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true,submit:true},endpoint);return res.status(result.status==='outcome_unknown'?202:409).json(result);}
+ try {const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true,submit:true},endpoint);return res.status(result.success===true?200:result.status==='outcome_unknown'?202:409).json(result);}
  catch(_){console.error('booking preparation failed before submission');return res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
 app.listen(Number(process.env.PORT||10000),'0.0.0.0');
