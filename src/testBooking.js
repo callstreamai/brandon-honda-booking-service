@@ -63,16 +63,15 @@ export async function prepareTestReview(s,input){
     s.reviewPhase='contact_heading';
     await p.getByRole('heading',{name:'Enter Your Information',exact:true}).waitFor();
     const words=String(input.customer_name).trim().split(/\s+/);const first=words.shift();const last=words.join(' ');
-    // This endpoint is exclusively for the explicitly approved fictional test fixture.
-    // Keep the test marker visible to dealership staff even if no comments field exists.
+    // Save the caller's supplied name without modifying their scheduler profile.
     const type=accountTypeFor(input);if(type!==s.accountType)return {success:false,status:'account_type_mismatch'};
     await selectAccountType(p,type);
     if(type==='business'){
       if(!String(input.business_name||'').trim())return {success:false,status:'business_name_required'};
       if(!/^\S+@\S+\.\S+$/.test(input.customer_email||''))return {success:false,status:'business_email_required'};
-      await p.getByLabel('Business Name',{exact:true}).fill(input.business_name+' RPA TEST');
+      await p.getByLabel('Business Name',{exact:true}).fill(input.business_name);
     }else{
-      await p.getByLabel('First Name',{exact:true}).fill('RPA TEST '+first);
+      await p.getByLabel('First Name',{exact:true}).fill(first);
       await p.getByLabel('Last Name',{exact:true}).fill(last);
     }
     if(input.customer_email&&input.customer_email!=='none')await p.getByLabel('Email Address',{exact:true}).fill(input.customer_email);
@@ -89,7 +88,7 @@ export async function prepareTestReview(s,input){
     s.reviewPhase='comments';
     if(await comments.count()===1){
       const max=Number(await comments.getAttribute('maxlength'))||125;
-      const note=[true,'true'].includes(input.completion_fallbacks)?'RPA TEST; '+(s.appointmentNotes||input.booking_notes||''):'RPA TEST BOOKING: fictional Ford vehicle. '+(input.booking_notes||'');
+      const note=s.appointmentNotes||input.booking_notes||'';
       // Actual vehicle and requested work precede optional default metadata.
       await comments.fill(note.slice(0,max));
       s.savedAppointmentNotes=await comments.inputValue();

@@ -12,7 +12,7 @@ export function normalizeResponseState(state){const out={...state};for(const fie
 // A clear current transportation choice overrides a stale extraction. Match
 // complete affirmative replies only; service interruptions and negations aren't choices.
 export function explicitTransportReply(value){
- const s=String(value||'').trim().toLowerCase().replace(/’/g,"'").replace(/[.!?]+$/,'').replace(/^(?:(?:yes|no|actually)[, ]+)+/,'').replace(/\s+/g,' ');
+ const s=String(value||'').trim().toLowerCase().replace(/’/g,"'").replace(/[.!?]+$/,'').replace(/^(?:(?:yes|no|actually)[, ]+)+/,'').replace(/\s+/g,' ').replace(/ (?:instead|after all)$/,'');
  if(/^(?:i(?:'ll| will| want to| would like to|'d like to| prefer to)|let me) (?:wait|stay)(?: (?:there|here|at (?:the )?dealership|with (?:the |my )?(?:car|vehicle)))?$/.test(s))return 'wait';
  if(/^i(?:'ll| will| can| want to| would like to|'d like to| prefer to) drop (?:(?:it|the (?:car|vehicle)) off|off(?: (?:the |my )?(?:car|vehicle))?)$/.test(s))return 'dropoff';
  if(/^i (?:need|want|would like|prefer) (?:a )?(?:pick[ -]?up(?: and delivery)?|valet)$/.test(s))return 'pickup';
