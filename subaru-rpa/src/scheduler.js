@@ -7,8 +7,9 @@ export async function runAvailability(input, wsEndpoint) {
   const context = await browser.newContext();
   let stage='start';
   let submissionAttempted=false;
+  let page;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     await page.goto(URL, {waitUntil:'domcontentloaded', timeout:30000});
     stage='guest';
     const guest = page.locator('a.btn-start-new');
@@ -113,7 +114,15 @@ export async function runAvailability(input, wsEndpoint) {
       from=new Date(new Date(lastDate+'T12:00:00Z').getTime()+86400000);
     }
     return {success:true,slots:[],search_exhausted:true};
-  } catch (_) { if(submissionAttempted) return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'}; throw new Error('scheduler_stage_'+stage); } finally { await context.close().catch(()=>{}); await browser.close().catch(()=>{}); }
+  } catch (error) {
+    if(submissionAttempted) {
+      const diagnostic={stage,error_type:error?.name||'Error',page_closed:page?.isClosed()??null,path:null};
+      try { diagnostic.path=new URL(page.url()).pathname; } catch (_) {}
+      console.error('SUBMISSION_UNCERTAIN',JSON.stringify(diagnostic));
+      return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'};
+    }
+    throw new Error('scheduler_stage_'+stage);
+  } finally { await context.close().catch(()=>{}); await browser.close().catch(()=>{}); }
 }
 
 // The portal requires a name and telephone number. The generic Continue screen
