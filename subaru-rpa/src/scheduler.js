@@ -146,7 +146,11 @@ export async function lookupCustomer({name,phone}, wsEndpoint) {
     await phoneInput.pressSequentially(phone);
     if ((await phoneInput.inputValue()).replace(/\D/g,'') !== phone.replace(/\D/g,'')) throw Error('phone_not_verified');
     await page.getByRole('button',{name:/Search/}).click();
-    await page.getByRole('link',{name:'Continue',exact:true}).waitFor({timeout:20000});
-    return {success:true,status:'lookup_completed_identity_unverified',found:null};
+    const continueButton=page.getByRole('link',{name:'Continue',exact:true});
+    await continueButton.waitFor({timeout:20000});
+    await continueButton.click();
+    await page.waitForURL('**/appt/vehicle',{timeout:20000});
+    await page.locator('#newVehicleYear').waitFor({timeout:15000});
+    return {success:true,status:'continued_to_vehicle_identity_unverified',found:null,can_continue:true};
   } finally { await context.close(); await browser.close(); }
 }
