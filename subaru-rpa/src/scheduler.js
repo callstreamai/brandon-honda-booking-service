@@ -71,7 +71,7 @@ export async function runAvailability(input, wsEndpoint) {
       const chosen=input.prepare ? selected.find(s=>s.date===input.from_date && s.time===input.target_time) : null;
       if (chosen) {
         stage='select_slot';
-        await page.locator('#portal-chiclet-table tbody tr').nth(chosen.rowIndex).locator('td[ng-repeat]').nth(chosen.col).locator('button').click();
+        await page.locator('#portal-chiclet-table tbody tr').nth(chosen.rowIndex).locator('td[ng-repeat]').nth(chosen.col).locator('button').evaluate(button=>button.click());
         stage='advance_to_confirm';
         await page.getByRole('button',{name:/^Next/}).first().click();
         stage='confirm_dialog';
