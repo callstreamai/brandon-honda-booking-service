@@ -109,7 +109,7 @@ export async function runAvailability(input, wsEndpoint) {
         }
         return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
-      if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.slice(0,12).map(({date,time})=>({date,time})),searched_pages:p+1};
+      if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.map(({date,time})=>({date,time})),coverage_start:input.from_date,coverage_end:input.to_date && input.to_date<lastDate ? input.to_date : lastDate,searched_pages:p+1};
       if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
       const old=snap.headings.join('|');
       stage='calendar_next';
