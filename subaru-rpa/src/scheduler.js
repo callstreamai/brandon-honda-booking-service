@@ -98,8 +98,10 @@ export async function runAvailability(input, wsEndpoint) {
           // Never retry automatically, and never report success based on a click.
           submissionAttempted=true;
           await confirm.click({timeout:15000});
-          await page.waitForTimeout(3000);
-          return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'};
+          await page.waitForTimeout(6000);
+          const visible=(await page.locator('body').innerText()).slice(0,5000);
+          const redacted=visible.replaceAll(input.contact.email,'[email]').replaceAll(input.contact.first_name,'[first name]').replaceAll(input.contact.last_name,'[last name]').replace(/(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/g,'[phone]');
+          return {success:false,status:'outcome_unknown',message:'Submission attempted; inspect the portal evidence before any retry.',evidence:{path:new URL(page.url()).pathname,visible_text:redacted}};
         }
         return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
