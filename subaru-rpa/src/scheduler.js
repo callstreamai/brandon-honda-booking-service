@@ -72,11 +72,12 @@ export async function runAvailability(input, wsEndpoint) {
       if (chosen) {
         stage='select_slot';
         await page.locator('#portal-chiclet-table tbody tr').nth(chosen.rowIndex).locator('td[ng-repeat]').nth(chosen.col).locator('button').evaluate(button=>button.click());
-        console.log('SLOT_UI_DIAGNOSTIC', JSON.stringify(await page.evaluate(() => ({path: location.pathname, controls:[...document.querySelectorAll('button,a')].filter(x=>x.getClientRects().length).map(x=>({tag:x.tagName,text:x.innerText.trim().slice(0,70),disabled:!!x.disabled, click:x.getAttribute('ng-click')})).filter(x=>/next|continue|confirm|ok/i.test(x.text))}))));
+        stage='slot_dialog';
+        const dialog=page.getByRole('button',{name:'OK',exact:true});
+        if(await dialog.isVisible().catch(()=>false)) await dialog.click();
         stage='advance_to_confirm';
         await page.getByRole('button',{name:/^Next/}).first().evaluate(button=>button.click());
         stage='confirm_dialog';
-        const dialog=page.getByRole('button',{name:'OK',exact:true});
         if(await dialog.isVisible().catch(()=>false)) await dialog.click();
         stage='confirm_navigation';
         await page.waitForURL('**/appt/confirm',{timeout:15000});
