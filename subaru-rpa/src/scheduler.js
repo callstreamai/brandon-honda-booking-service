@@ -97,7 +97,7 @@ export async function runAvailability(input, wsEndpoint) {
           // Once a click is attempted the outcome is unknown until independently verified.
           // Never retry automatically, and never report success based on a click.
           submissionAttempted=true;
-          await confirm.click({timeout:15000});
+          await confirm.click({timeout:15000,noWaitAfter:true});
           await page.waitForTimeout(6000);
           const visible=(await page.locator('body').innerText()).slice(0,5000);
           const redacted=visible.replaceAll(input.contact.email,'[email]').replaceAll(input.contact.first_name,'[first name]').replaceAll(input.contact.last_name,'[last name]').replace(/(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/g,'[phone]');
