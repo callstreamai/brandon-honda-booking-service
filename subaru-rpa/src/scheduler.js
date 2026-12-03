@@ -54,11 +54,13 @@ export async function runAvailability(input, wsEndpoint) {
     await page.locator('#newVehicleYear').selectOption({label:input.vehicle_year});
     await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
     await page.locator('#newVehicleModel').selectOption({label:input.vehicle_model}, {timeout:15000});
+    if(input.vehicle_mileage !== null && input.vehicle_mileage !== undefined && input.vehicle_mileage !== '') {
     const mileage = page.locator('#newVehicleMileage');
     await mileage.press('ControlOrMeta+a');
     await mileage.press('Backspace');
     await mileage.pressSequentially(String(input.vehicle_mileage));
     if ((await mileage.inputValue()).replace(/\D/g,'') !== String(input.vehicle_mileage).replace(/^0+/,'')) throw Error('mileage_not_verified');
+    }
     await page.getByRole('button',{name:'Begin'}).click();
     await page.waitForURL('**/appt/services', {timeout:30000});
     stage='services';
