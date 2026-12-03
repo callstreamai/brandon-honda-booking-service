@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 
-const URL = 'https://ftmyerssubaru.myvehiclesite.com/appt/?theme=default';
+const SCHEDULER_URL = 'https://ftmyerssubaru.myvehiclesite.com/appt/?theme=default';
 const clean = s => String(s ?? '').trim();
 export async function runAvailability(input, wsEndpoint) {
   const browser = await chromium.connectOverCDP(wsEndpoint);
@@ -10,7 +10,7 @@ export async function runAvailability(input, wsEndpoint) {
   let page;
   try {
     page = await context.newPage();
-    await page.goto(URL, {waitUntil:'domcontentloaded', timeout:30000});
+    await page.goto(SCHEDULER_URL, {waitUntil:'domcontentloaded', timeout:30000});
     stage='guest';
     const guest = page.locator('a.btn-start-new');
     await guest.click();
@@ -101,9 +101,11 @@ export async function runAvailability(input, wsEndpoint) {
           page.on('response', response=>{ try { const req=response.request(); if(req.method()!=='GET') console.log('SUBMISSION_RESPONSE',JSON.stringify({method:req.method(),path:new URL(response.url()).pathname,status:response.status()})); } catch (_) {} });
           await confirm.click({timeout:15000,noWaitAfter:true});
           await page.waitForTimeout(6000);
-          const visible=(await page.locator('body').innerText()).slice(0,5000);
-          const redacted=visible.replaceAll(input.contact.email,'[email]').replaceAll(input.contact.first_name,'[first name]').replaceAll(input.contact.last_name,'[last name]').replace(/(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/g,'[phone]');
-          return {success:false,status:'outcome_unknown',message:'Submission attempted; inspect the portal evidence before any retry.',evidence:{path:new URL(page.url()).pathname,visible_text:redacted}};
+          const visible=(await page.locator('body').innerText()).slice(0,12000);
+          const lower=visible.toLowerCase();
+          const verified=/\bAppointment Confirmed!/i.test(visible) && visible.includes(dateLabel) && visible.includes(input.target_time) && visible.includes(input.transport) && lower.includes(`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`.toLowerCase()) && input.services.every(service=>visible.includes(service)) && lower.includes(input.contact.email.toLowerCase()) && lower.includes(input.contact.first_name.toLowerCase()) && lower.includes(input.contact.last_name.toLowerCase());
+          if(verified) return {success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
+          return {success:false,status:'outcome_unknown',message:'Submission attempted; confirmation details could not be verified. Do not retry automatically.'};
         }
         return {success:false,status:'ready_not_submitted',slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
@@ -134,7 +136,7 @@ export async function lookupCustomer({name,phone}, wsEndpoint) {
   const context=await browser.newContext();
   try {
     const page=await context.newPage();
-    await page.goto(URL,{waitUntil:'domcontentloaded',timeout:30000});
+    await page.goto(SCHEDULER_URL,{waitUntil:'domcontentloaded',timeout:30000});
     await page.locator('a.btn-start-return').click();
     await page.locator('#fullName').fill(name);
     const phoneInput=page.locator('#phoneNumber');
