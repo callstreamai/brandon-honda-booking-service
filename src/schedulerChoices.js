@@ -1,3 +1,4 @@
+import {timeSpeech} from './slots.js';
 import {serviceSpeech} from './serviceSpeech.js';
 const normalized=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 export function nearestYears(requested,options){
@@ -27,6 +28,7 @@ export function readbackFields(input,date){
  return {booking_customer_name:input.customer_account_type==='business'?input.business_name:input.customer_name,
  service_summary:serviceSpeech(input.service_concern),
  appointment_date_spoken:month+' '+day+suffix,
+ appointment_time_spoken:timeSpeech(input.preferred_time),
  transport_readback:input.transport_option==='pickup'?`pickup and delivery at ${input.pickup_address}. Vehicle and keys: ${input.pickup_access}`:input.transport_option==='wait'?'waiting at the dealership':'dropping the vehicle off',
  contact_readback:`Your callback number is ${digits.slice(0,3)}-${digits.slice(3,6)}-${digits.slice(6)}.`};
 }

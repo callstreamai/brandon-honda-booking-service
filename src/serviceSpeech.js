@@ -13,11 +13,23 @@ function neutral(text){
   .replace(/\bif (?:we|you) can take a look at (?:that|it)\b/gi,'')
   .replace(/\s+/g,' ').trim().replace(/^(?:(?:and|plus|just|a|an|some|the(?! works\b))\s+)+/i,'').trim();
 }
+// Generic requests referring back to a concern are not additional service items.
+// Keep them if they are the only information supplied; never discard a named
+// component, symptom, negation, condition or requested correction.
+function refersToExistingConcern(part){
+ const x=part.toLowerCase().replace(/\s+/g,' ').trim().replace(/^(?:can|could|would|will) you /,'');
+ const reference="(?:it|that|this|them|those|these|both(?: concerns| issues)?|(?:that|this|the) (?:issue|problem|concern))";
+ const task="(?:checked(?: out| over)?|inspected|looked at|looked into|diagnosed|fixed|repaired|taken care of)";
+ return new RegExp("^(?:(?:to|get|have|need|want|just) )*"+reference+" "+task+"(?: for me)?$").test(x)
+  ||new RegExp("^(?:check(?: out| over)?|inspect|look at|look into|diagnose|fix|repair|take a look at) "+reference+"(?: for me)?$").test(x)
+  ||new RegExp("^"+reference+" inspection$").test(x);
+}
 export function concernParts(value){
  const raw=String(value||'').replace(/’/g,"'").replace(/\bwiperblades?\b/gi,'wiper blades');
  // Keep compound names together; split independent work items.
- return raw.replace(/\boil and filter\b/gi,'oil filter').split(/[.!?;]+|,|\b(?:and|plus)\b/gi)
+ const parts=raw.replace(/\boil and filter\b/gi,'oil filter').split(/[.!?;]+|,|\b(?:and|plus)\b/gi)
   .map(x=>neutral(x.replace(/\boil filter change\b/gi,'oil and filter change'))).filter(x=>x&&!/^(?:nothing else|that's (?:it|all)|that is (?:it|all)|inspect both concerns|check both concerns)$/i.test(x));
+ return parts.some(x=>!refersToExistingConcern(x))?parts.filter(x=>!refersToExistingConcern(x)):parts;
 }
 function detailsAfterLabel(part,label){
  const rule=namedServiceRules.find(([x])=>x===label)[1];
