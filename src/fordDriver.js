@@ -1,3 +1,4 @@
+import {availabilityDates,emptyAvailabilityPreference} from './availabilityWindow.js';
 import {applyValetAddress,isValet} from './valet.js';
 import {calendarFingerprint,matchingSlots} from './appointmentPreferences.js';
 import { chromium } from 'playwright-core';
@@ -212,15 +213,20 @@ async function atCalendar(s,input,decision) {
 
 async function selectDate(p,iso,waitForReads) {
   if(!isServiceDate(iso)) return fail('closed_date','Service is closed weekends; select a weekday.');
-  const visible=p.locator(`[id="${iso}"]`);
-  if(await visible.count()) {await selectLabeled(visible);return null;}
+  // Select an already displayed date in one browser round trip.
+  const displayed=await p.locator('body').evaluate((body,date)=>{
+    const r=body.querySelector(`[id="${date}"]`);if(!r)return false;
+    if(!r.checked)r.closest('label').click();return true;
+  },iso);
+  if(displayed)return null;
   await p.getByRole('button',exact('view more date options on calendar')).click();
   const [year,month,day]=iso.split('-').map(Number);
   const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
-  await p.getByRole('combobox',{name:'Month',exact:true}).selectOption({label:months[month-1]});
   const yrs=p.getByRole('combobox',{name:'Year',exact:true});
   const choice=await choose(yrs,String(year));
   if(choice) return fail('date_out_of_horizon','The requested year is outside the scheduler calendar.');
+  // Changing the year can reset the month; set month afterwards.
+  await p.getByRole('combobox',{name:'Month',exact:true}).selectOption({label:months[month-1]});
   await waitForReads();
   // Ford uses react-date-range: passive cells belong to an adjacent month.
   const dayButton=p.getByRole('button',exact(String(day))).and(p.locator('button.rdrDay:not(.rdrDayPassive)'));
@@ -286,30 +292,33 @@ export async function operate(operation,input) {
     if(s.stage!=='calendar') return fail('unexpected_screen','The scheduler needs verification.');
     const earliest=input.preferred_date==='earliest'||(!/^\d{4}-\d{2}-\d{2}$/.test(String(input.preferred_date||''))&&[true,'true'].includes(input.earliest_requested));
     let date=earliest?new Intl.DateTimeFormat('en-CA',{timeZone:dealer.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()):input.preferred_date;
-    const nextDay=d=>new Date(new Date(d+'T12:00:00Z').getTime()+86400000).toISOString().slice(0,10);
-    if(earliest)while(!isServiceDate(date))date=nextDay(date);
+    const dates=availabilityDates(date,earliest);
     const searched=[];
-    for(let attempt=0;attempt<(earliest?5:1);attempt++){
+    for(let attempt=0;attempt<dates.length;attempt++){
+    date=dates[attempt];
+    const result=await selectDate(s.page,date,s.waitForReads);if(result){if(earliest&&result.status==='date_out_of_horizon')continue;return result;}
     searched.push(date);
-    const result=await selectDate(s.page,date,s.waitForReads);if(result){if(earliest&&result.status==='date_out_of_horizon'&&attempt<4){do{date=nextDay(date);}while(!isServiceDate(date));continue;}return result;}
     // Ford CSP forbids eval-based waits. Use native locator operations and network settling.
     await s.waitForReads();
-    const selectedDate=s.page.locator(`[id="${date}"]`);await selectedDate.waitFor({state:'attached'});
-    if(!await selectedDate.isChecked())return fail('calendar_unverified','The requested date was not selected.');
-    const radios=s.page.getByRole('radio');const slots=[];s.slotDetails=[];
-    // Read the settled calendar in one remote round trip, as in the working
-    // reference adapter. Selection and booking remain sequential UI actions.
-    const rows=await radios.evaluateAll(xs=>xs.map(r=>({enabled:!r.disabled&&!r.closest('fieldset[disabled]')&&r.getAttribute('aria-disabled')!=='true',label:r.getAttribute('aria-label')||r.closest('label')?.innerText||'',id:r.id})));
-    for(const row of rows){if(!row.enabled)continue;const time=parseTimeLabel(row.label);if(time&&(!isValet(input)||(time.minutes>=480&&time.minutes<=900))){slots.push(time.text);s.slotDetails.push({...time,id:row.id});}}
-    if(!slots.length && !await s.page.getByText('No service times available during the selected time period.',{exact:false}).count())return fail('calendar_unverified','The current calendar screen could not be verified.');
+    const view=await s.page.locator('body').evaluate((body,date)=>({
+      dateSelected:!!body.querySelector(`[id="${date}"]`)?.checked,
+      empty:body.innerText.includes('No service times available during the selected time period.'),
+      rows:[...body.querySelectorAll('input[type="radio"]')].map(r=>({enabled:!r.disabled&&!r.closest('fieldset[disabled]')&&r.getAttribute('aria-disabled')!=='true',label:r.getAttribute('aria-label')||r.closest('label')?.innerText||'',id:r.id}))
+    }),date);
+    if(!view.dateSelected)return fail('calendar_unverified','The requested date was not selected.');
+    const slots=[];s.slotDetails=[];
+    for(const row of view.rows){if(!row.enabled)continue;const time=parseTimeLabel(row.label);if(time&&(!isValet(input)||(time.minutes>=480&&time.minutes<=900))){slots.push(time.text);s.slotDetails.push({...time,id:row.id});}}
+    if(!slots.length&&!view.empty)return fail('calendar_unverified','The current calendar screen could not be verified.');
     s.slots=matchingSlots([...new Set(slots)],input);s.date=date;
-    if(earliest&&!s.slots.length&&attempt<4){do{date=nextDay(date);}while(!isServiceDate(date));continue;}
+    if(s.slots.length||!earliest)break;
+    }
+    if(!searched.length)return fail('date_out_of_horizon','The requested dates are outside the online scheduler calendar.');
+    date=s.date;
     // The resolved date becomes authoritative for readback and the final booking request.
     // Match the state returned to Bland. Service preparation may have resolved
     // caller labels before this availability operation consumed that session.
     s.fingerprint=calendarFingerprint({...input,service_labels:s.selectedServices.join('|'),preferred_date:date});
-    return {...readbackFields(input,date),success:true,status:s.slots.length?'availability_found':'no_availability',available_slots:s.slots,preferred_time:[true,'true'].includes(input.completion_fallbacks)?(s.slots.includes(input.preferred_time)?input.preferred_time:s.slots[0]||'none'):undefined,readback_confirmed:false,...([true,'true'].includes(input.completion_fallbacks)?{earliest_requested:false}:{}),preferred_date:date,time_preference:input.time_preference||'none',calendar_reused:calendarReused,timezone:dealer.timezone,booking_enabled:false,verified_account_type:s.accountType,verified_vehicle:s.selectedVehicle,scheduler_selection_note:s.selectionNote||'',booking_notes:s.appointmentNotes||input.booking_notes||'',verified_services:s.selectedServices,verified_transport:s.selectedTransport,verified_pickup_address:s.pickupAddress||null,calendar_date_selected:true,searched_dates:searched,service_labels:s.selectedServices.join('|'),service_recovery_used:s.serviceResolution?.service_recovery_used||false,service_recovery_action:s.serviceResolution?.service_recovery_action||'local'};
-    }
+    return {...readbackFields(input,date),success:true,status:s.slots.length?'availability_found':'no_availability',available_slots:s.slots,preferred_time:[true,'true'].includes(input.completion_fallbacks)?(s.slots.includes(input.preferred_time)?input.preferred_time:s.slots[0]||'none'):undefined,readback_confirmed:false,...([true,'true'].includes(input.completion_fallbacks)?{earliest_requested:false}:{}),preferred_date:date,time_preference:input.time_preference||'none',calendar_reused:calendarReused,timezone:dealer.timezone,booking_enabled:false,verified_account_type:s.accountType,verified_vehicle:s.selectedVehicle,scheduler_selection_note:s.selectionNote||'',booking_notes:s.appointmentNotes||input.booking_notes||'',verified_services:s.selectedServices,verified_transport:s.selectedTransport,verified_pickup_address:s.pickupAddress||null,calendar_date_selected:true,searched_dates:searched,service_labels:s.selectedServices.join('|'),service_recovery_used:s.serviceResolution?.service_recovery_used||false,service_recovery_action:s.serviceResolution?.service_recovery_action||'local',availability_search_exhausted:false,...(!s.slots.length?emptyAvailabilityPreference(input,earliest):{})};
   } catch(e) {
     if(testOperation&&s&&(s.writeAttempted||s.contactSubmitted)){s.bookingStatus='unknown';return fail('booking_outcome_unknown','Do not retry submission. Verify the existing scheduler session or contact service.',{booking_status:'unknown'});}
     if(s){sessions.delete(key);await close(s);}

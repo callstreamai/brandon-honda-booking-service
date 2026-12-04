@@ -6,6 +6,7 @@ import {hasServiceConcern} from './serviceMatch.js';
 const yes=v=>v===true||v==='true';
 export function searchInput(input){
  const out=normalizeResponseState(input);
+ for(const key of ['preferred_date','preferred_time'])if(['none','null','undefined',''].includes(String(out[key]??'').trim().toLowerCase()))out[key]=null;
  if(yes(out.anticipatory_availability)&&!out.preferred_date)out.earliest_requested=true;
  if(yes(out.completion_fallbacks)&&/^\d{4}-\d{2}-\d{2}$/.test(String(out.preferred_date||'')))out.earliest_requested=false;
  return out;
