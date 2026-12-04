@@ -9,6 +9,22 @@ const aliases={
 export function canonicalValue(field,value){let key=String(value??'').trim().toLowerCase().replace(/[-_]/g,' ').replace(/[.!]$/,'').replace(/\s+/g,' ');if(field==='vehicle_type')key=key.replace(/^(?:it(?:'s| is)|my vehicle is|it uses|it takes)\s+/,'');return aliases[field]?.[key]??null;}
 export function normalizeResponseState(state){const out={...state};for(const field of Object.keys(aliases)){const value=canonicalValue(field,state?.[field]);if(value)out[field]=value;}return out;}
 
+// The first fuel question is a single gasoline-only yes/no question. Explicit
+// alternatives win over an acknowledgment; unrelated yes/no turns never use this.
+export function fuelReply(value,gasQuestion=false){
+ const s=String(value||'').trim().toLowerCase().replace(/’/g,"'").replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ const prefix=/^(?:(?:it(?:'s| is)|my (?:car|vehicle) is|i have|it uses|it takes|it runs on)\s+)?(?:an?\s+)?/;
+ const alternative=s.replace(/^(?:(?:no|nope|actually|yes)[, ]+)+/,'').replace(prefix,'');
+ if(/^(?:plug[ -]?in |mild )?hybrid(?: electric)?$|^phev$/.test(alternative))return 'Hybrid';
+ if(/^(?:(?:fully|all|battery)[ -])?electric(?: vehicle)?$|^(?:ev|bev)$/.test(alternative))return 'Electric';
+ if(/^diesel(?: only)?$/.test(alternative))return 'Diesel';
+ const affirmative=s.replace(/^(?:(?:yes|yeah|yep|actually)[, ]+)+/,'').replace(prefix,'');
+ if(/^(?:gas|gasoline|petrol|(?:regular )?unleaded)(?: only)?$/.test(affirmative))return 'Gas';
+ if(gasQuestion&&/^(?:yes|yeah|yep|yup|correct|right|that's right|yes it is|yes, it is)$/.test(s))return 'Gas';
+ return null;
+}
+export const declinedGas=value=>/^(?:no|nope|not (?:gas|gasoline)(?: only)?|no,? it(?:'s| is) not)[.!?]*$/i.test(String(value||'').trim());
+
 // A clear current transportation choice overrides a stale extraction. Match
 // complete affirmative replies only; service interruptions and negations aren't choices.
 export function explicitTransportReply(value){
@@ -28,9 +44,9 @@ export function completionDefaults(state){
  const transport=explicitTransportReply(reply);
  if(transport)out.transport_option=transport;
  if(['vehicle_type','fuel_gas_confirmation'].includes(out.intake_field)&&reply&&!reply.includes('{{')){
-  const fuel=canonicalValue('vehicle_type',reply);
+  const fuel=fuelReply(reply,out.intake_field==='fuel_gas_confirmation')||canonicalValue('vehicle_type',reply);
   if(fuel)out.vehicle_type=fuel;
-  else if(out.intake_field==='fuel_gas_confirmation'&&/^(yes|yeah|yep|correct|right|that's right)[.!]?$/i.test(reply))out.vehicle_type='Gas';
+  else if(declinedGas(reply))out.vehicle_type=null;
   else if(/^(?:i (?:really )?(?:do not|don't|dont) know|not sure|i(?:'m| am) not sure|no idea)[.!]?$/i.test(reply))out.vehicle_type='unknown';
  }
  if(/^wait[!,.]|\b(?:i(?:'m| am) not done|hold on)\b/i.test(reply)&&!/(?:i(?:'ll| will| am going to)|want to) wait\b|wait (?:there|with|at)/i.test(reply))out.transport_option=null;
