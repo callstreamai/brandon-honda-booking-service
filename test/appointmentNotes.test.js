@@ -24,3 +24,12 @@ test('transport switches preserve all details and pickup remains a Service hando
   if(expected==='pickup')assert.equal(policyDecision(out).action,'handoff');
  }
 });
+test('actual business exhaust request is summarized for both account types without losing the symptom',()=>{
+ const service_concern="My engine's overheating. Yes, actually, can you have them take a look at my exhaust as well?";
+ for(const customer_account_type of ['individual','business']){
+  const i={customer_account_type,vehicle_year:'2022',vehicle_make:'Ford',vehicle_model:'F250',service_concern};
+  assert.equal(appointmentConcern(service_concern),'engine overheating and exhaust inspection');
+  assert.equal(appointmentNotes(i,{},[]),'2022 Ford F250: engine overheating and exhaust inspection');
+ }
+ assert.equal(appointmentConcern('My navigation screen just went black. Uh yeah, my brakes are also squeaking. If we can take a look at that.'),'navigation screen just went black and brakes are squeaking');
+});

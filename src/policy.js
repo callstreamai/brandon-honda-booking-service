@@ -45,7 +45,7 @@ export function policyDecision(input) {
   }
   const diagnostic = /fluid|align|warranty|check engine|repair|diagnos|noise|squeak|grind|vibrat|knock|leak|transmission|overheat|stall|won.t start|no start|brake (?:job|replace|service)|replace.*brake/.test(text);
   const express = /oil change|rotation|filter|wiper|bulb|battery|brake inspection|the works/.test(text) && !diagnostic;
-  return {action:'schedule', advisor: /^lincoln$/i.test(input.vehicle_make || '') ? 'Nick' : 'any', dropOnly, express};
+  return {action:'schedule', advisor: 'any', dropOnly, express};
 }
 
 export function inputFingerprint(input) {

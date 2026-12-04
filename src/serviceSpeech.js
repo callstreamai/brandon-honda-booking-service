@@ -1,14 +1,16 @@
 import {namedServiceRules,selectNamedServices} from './serviceMatch.js';
 const allLabels=namedServiceRules.map(([label])=>label);
 const spoken={'The Works®':'The Works','Oil Change':'oil change','Tire Rotation':'tire rotation','Wipers':'wipers','Battery':'battery service','Brakes':'brake service','Wheel Alignment':'alignment','Cooling':'cooling service','Filters':'filter service','Lights':'lights','Tire Repair/Replace':'tire repair or replacement','CHECK ENGINE LAMP IS ON':'check engine light is on'};
-const framing=/\b(?:uh|um|oh|ya|yeah|yep|actually|also|please|as well)\b[,.]?/gi;
+const framing=/\b(?:uh|um|oh|ya|yeah|yep|yes|then|actually|also|please|as well)\b[,.]?/gi;
 const requests=/\b(?:i(?:'ll| will) (?:also )?(?:get|need|want|do)(?: some)?|i (?:just )?(?:need|want|would like)(?: to get)?|can (?:you|i) (?:get|have)|i have)\b/gi;
 const removed=x=>/^(?:(?:please|actually|just)\s+)*(?:skip|remove|cancel|no\s|not\s|don't\s|do not\s)/i.test(x);
 function neutral(text){
- return text.replace(framing,' ').replace(requests,' ').replace(/\bmy\s+/gi,'')
+ return text.replace(framing,' ').replace(/\b(?:can|could|would) you (?:have|ask) (?:them|someone|the (?:team|advisor|technician)) (?:to )?/gi,'').replace(requests,' ').replace(/\bmy\s+/gi,'')
   .replace(/\bwhen i (?:hit|go over|drive over) (?:a )?bumps?\b/gi,'over bumps')
   .replace(/\bwhen i (brake|accelerate|drive|turn|stop)\b/gi,(_,verb)=>'when '+({brake:'braking',accelerate:'accelerating',drive:'driving',turn:'turning',stop:'stopping'}[verb.toLowerCase()]))
   .replace(/\b([\w]+)'s\s+(?=overheating|slipping|squeaking|rattling|leaking|shaking)/gi,'$1 ')
+  .replace(/^(?:\s*(?:them|to))?\s*take a look at (?:my |the )?(.+)$/i,'$1 inspection')
+  .replace(/\bif (?:we|you) can take a look at (?:that|it)\b/gi,'')
   .replace(/\s+/g,' ').trim().replace(/^(?:(?:and|plus|just|a|an|some|the(?! works\b))\s+)+/i,'').trim();
 }
 export function concernParts(value){
