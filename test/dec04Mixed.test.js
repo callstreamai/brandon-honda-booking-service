@@ -30,3 +30,22 @@ test('corrected driving conditions are neutral in speech and persisted comments'
  assert.equal(serviceSpeech(value),'oil change, new wiper blades, and dashboard rattles over bumps');
  assert.equal(serviceDescription(value,menu).unmatched,'dashboard rattles over bumps');
 });
+
+import {createServiceCollection,retainConcernDetails} from '../src/serviceCollection.js';
+test('a later shorthand keeps the corrected symptom condition without restoring removed services',()=>{
+ const previous='oil change, new wiper blades, dashboard rattles when hitting bumps';
+ assert.equal(retainConcernDetails(previous,'alignment and dashboard rattle checked'),'alignment. dashboard rattles when hitting bumps');
+ assert.equal(retainConcernDetails(previous,'alignment and dashboard rattles when cold'),'alignment and dashboard rattles when cold');
+ assert.equal(retainConcernDetails(previous,'alignment and dashboard does not rattle'),'alignment and dashboard does not rattle');
+ assert.equal(retainConcernDetails(previous,'alignment'),'alignment');
+ const collect=createServiceCollection();const base={call_id:'retained-condition',service_collection_contract:1};
+ collect({...base,service_concern:previous});
+ const updated=collect({...base,service_concern:'alignment and dashboard rattle checked'});
+ assert.equal(updated.service_concern,'alignment. dashboard rattles when hitting bumps');
+ assert.equal(collect.restore({call_id:base.call_id,service_concern:'alignment and dashboard rattle checked'}).service_concern,updated.service_concern);
+ assert.deepEqual(collect.restore({...base,service_concern:'alignment and dashboard rattles only when warm'}),{});
+});
+
+test('detail retention cannot restore a negated symptom over a positive correction',()=>{assert.equal(retainConcernDetails('dashboard does not rattle when cold','dashboard does rattle'),'dashboard does rattle');});
+
+test('detail retention also covers other symptoms, not just rattles',()=>{assert.equal(retainConcernDetails('oil change and engine overheats only at idle','alignment and engine overheating'),'alignment. engine overheats only at idle');assert.equal(retainConcernDetails('navigation screen stays black after starting','navigation screen black'),'navigation screen stays black after starting');});

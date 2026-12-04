@@ -17,7 +17,7 @@ import {recover} from './recovery.js';
 import {normalizeResponseState,completionDefaults} from './responseValues.js';
 import {createAvailabilityPrefetch,searchInput} from './availabilityPrefetch.js';
 import {confirmedEmailState} from './emailConfirmation.js';
-import {serviceCollection} from './serviceCollection.js';
+import {serviceCollection,restoredServiceDetails} from './serviceCollection.js';
 import {contactCorrection} from './contactCorrection.js';
 const availabilityPrefetch=createAvailabilityPrefetch(operate);
 const handleChangeDraft=createChangeDraftHandler();
@@ -38,7 +38,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.url==='/policy')Object.assign(input,appointmentPreferences(input));
     Object.assign(input,searchInput(input));
     Object.assign(input,confirmedEmailState(input));
-    if(req.url==='/policy')Object.assign(input,serviceCollection(input));
+    Object.assign(input,req.url==='/policy'?serviceCollection(input):restoredServiceDetails(input));
     const pickupCorrection=pickupCorrectionState(input);Object.assign(input,pickupCorrection);
     if(input.state)input.state=normalizeResponseState(input.state);
     if(req.url==='/speech/check-email')return send(200,checkEmail(input));
