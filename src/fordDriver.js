@@ -1,3 +1,4 @@
+import {prepareServiceSummary} from './serviceSummary.js';
 import {availabilityDates,emptyAvailabilityPreference} from './availabilityWindow.js';
 import {applyValetAddress,isValet} from './valet.js';
 import {calendarFingerprint,matchingSlots} from './appointmentPreferences.js';
@@ -140,6 +141,7 @@ async function newSession(input) {
 }
 
 async function selectServices(s,input) {
+  const summaryReady=prepareServiceSummary(input);
   const p=s.page;
   s.stage='select_services';
   const resolution=await resolveServices(input,s.menu,process.env,fetch,{manualConcern:await manualConcernAvailable(p)});
@@ -171,6 +173,7 @@ async function selectServices(s,input) {
   s.selectedServices=[...labels];
   if([true,'true'].includes(input.completion_fallbacks)){
     s.selectionNote=selectionNote(input,s.selectedVehicle,labels);
+    await summaryReady;
     s.appointmentNotes=appointmentNotes(input,s.selectedVehicle,labels);
   }
   await p.getByRole('button',exact('Continue')).click();

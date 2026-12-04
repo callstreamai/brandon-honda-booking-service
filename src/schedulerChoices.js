@@ -1,3 +1,4 @@
+import {serviceSummaryFor,serviceSummarySource} from './serviceSummary.js';
 import {timeSpeech} from './slots.js';
 import {serviceSpeech} from './serviceSpeech.js';
 const normalized=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -26,7 +27,7 @@ export function readbackFields(input,date){
  const month=new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{month:'long',timeZone:'UTC'});
  const digits=String(input.caller_phone||'').replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
  return {booking_customer_name:input.customer_account_type==='business'?input.business_name:input.customer_name,
- service_summary:serviceSpeech(input.service_concern),
+ service_summary:serviceSummaryFor(input),service_summary_source:serviceSummarySource(input),
  appointment_date_spoken:month+' '+day+suffix,
  appointment_time_spoken:timeSpeech(input.preferred_time),
  transport_readback:input.transport_option==='pickup'?`pickup and delivery at ${input.pickup_address}. Vehicle and keys: ${input.pickup_access}`:input.transport_option==='wait'?'waiting at the dealership':'dropping the vehicle off',
@@ -34,7 +35,7 @@ export function readbackFields(input,date){
 }
 export function appointmentNotes(input,selected,services){
  const actual=[input.vehicle_year,input.vehicle_make,input.vehicle_model].join(' ');
- const concern=appointmentConcern(input.service_concern);
+ const concern=serviceSummaryFor(input);
  const notes=`${actual}: ${concern}`+([true,'true'].includes(input.fuel_defaulted)?`; fuel unknown, ${selected.type||'Gas'} default`:'');
  return notes;
 }

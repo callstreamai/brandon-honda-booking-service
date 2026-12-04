@@ -1,5 +1,5 @@
 import {timeSpeech} from './slots.js';
-import {serviceSpeech} from './serviceSpeech.js';
+import {serviceSummaryFor} from './serviceSummary.js';
 import {isValet,normalizeAddress} from './valet.js';
 import {accountTypeFor} from './accountType.js';
 import {validEmail} from './emailRecovery.js';
@@ -7,7 +7,7 @@ import {inputFingerprint} from './policy.js';
 import {allowedTestCaller,bookingStore,publicRecord,phoneDigits} from './bookingStore.js';
 import {prepareTestReview,commitTestBooking,inspectTestBooking} from './testBooking.js';
 function spokenDate(i){const date=new Date(i.preferred_date+'T12:00:00Z'),day=date.getUTCDate(),suffix=day>=11&&day<=13?'th':({1:'st',2:'nd',3:'rd'}[day%10]||'th');return date.toLocaleDateString('en-US',{month:'long',timeZone:'UTC'})+' '+day+suffix;}
-export function bookingSpeech(i,id){if(!/^\d{6,20}$/.test(String(id)))throw Error('invalid_booking_id');if(Number(i.scheduling_contract_version)>=1)return `Your appointment at Pierre Ford and Lincoln of Lynnwood is booked for ${serviceSpeech(i.service_concern)} on ${spokenDate(i)} at ${timeSpeech(i.preferred_time)}. Is there anything else I can help you with?`;return `Your appointment at Pierre Ford and Lincoln of Lynnwood is confirmed for ${i.service_concern} for your ${i.vehicle_year} ${i.vehicle_make} ${i.vehicle_model}, on ${spokenDate(i)} at ${timeSpeech(i.preferred_time)} Pacific. Your reservation number is ${id}. Is there anything else I can help you with?`;}
+export function bookingSpeech(i,id){if(!/^\d{6,20}$/.test(String(id)))throw Error('invalid_booking_id');if(Number(i.scheduling_contract_version)>=1)return `Your appointment at Pierre Ford and Lincoln of Lynnwood is booked for ${serviceSummaryFor(i)} on ${spokenDate(i)} at ${timeSpeech(i.preferred_time)}. Is there anything else I can help you with?`;return `Your appointment at Pierre Ford and Lincoln of Lynnwood is confirmed for ${i.service_concern} for your ${i.vehicle_year} ${i.vehicle_make} ${i.vehicle_model}, on ${spokenDate(i)} at ${timeSpeech(i.preferred_time)} Pacific. Your reservation number is ${id}. Is there anything else I can help you with?`;}
 export function submittedSpeech(i){return `I've submitted your appointment at Pierre Ford and Lincoln of Lynnwood for ${spokenDate(i)} at ${timeSpeech(i.preferred_time)} Pacific. Is there anything else I can help you with?`;}
 export function submittedFordError(receipts=[]){return receipts.some(r=>r.origin==='https://api.mss.ford.com'&&r.method==='POST'&&r.path==='/api/guestxpgateway/appointment/schedule'&&r.status===500);}
 function submittedResult(record){return {success:true,status:'submitted',...publicRecord(record),appointment_id:null,appointment_confirmed:false,booking_confirmation_speech:submittedSpeech(record.input)};}
