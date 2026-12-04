@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {serviceDescription} from './serviceSpeech.js';
 import {diagnosisLabel} from './manualConcern.js';
 import {matchNamedServices,selectNamedServices,closestServiceCategories,hasServiceConcern} from './serviceMatch.js';
 const calls=new Map();
@@ -29,6 +30,10 @@ export async function resolveServices(input,menu,env=process.env,fetchImpl=fetch
  // different calendar with no returned slots. The observed General Diagnosis
  // intake accepts the same symptom and preserves its exact description.
  if(!actualFirst&&[true,'true'].includes(input.completion_fallbacks)&&capabilities.manualConcern===true&&local.length===1&&local[0]==='CHECK ENGINE LAMP IS ON')return {status:'services_resolved',service_labels:[diagnosisLabel],service_recovery_used:false,service_recovery_action:'manual_description',service_recovery_question:null};
+ if(actualFirst&&capabilities.manualConcern===true){
+  const description=serviceDescription(input.service_concern,menu);
+  if(description.unmatched)return {status:'services_resolved',service_labels:[...local,diagnosisLabel],manual_concern:description.unmatched,service_recovery_used:false,service_recovery_action:'manual_description',service_recovery_question:null};
+ }
  if(local.length)return {status:'services_resolved',service_labels:local,service_recovery_used:false,service_recovery_action:'local',service_recovery_question:null};
  // Capability is observed in this browser session, never supplied by the caller/model.
  if(capabilities.manualConcern===true&&String(input.service_concern||'').trim())return {status:'services_resolved',service_labels:[diagnosisLabel],service_recovery_used:false,service_recovery_action:'manual_description',service_recovery_question:null};

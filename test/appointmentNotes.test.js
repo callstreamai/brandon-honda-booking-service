@@ -12,9 +12,9 @@ test('saved notes summarize maintenance and respect removals and additions',()=>
  assert.equal(appointmentNotes(input,{},[]),'2021 Ford Bronco: oil change, tire rotation, and new wiper blades');
 });
 test('notes retain symptoms, negation and conditions rather than guessing repairs',()=>{
- assert.equal(appointmentConcern('I need an oil change and my brakes are squeaking when cold'),'An oil change and brakes are squeaking when cold');
- assert.equal(appointmentConcern('my car will not start when cold'),'Car will not start when cold');
- assert.match(appointmentConcern('Not the AC. The heater blows cold only at idle.'),/Not the AC\. The heater blows cold only at idle/);
+ assert.equal(appointmentConcern('I need an oil change and my brakes are squeaking when cold'),'oil change and brakes are squeaking when cold');
+ assert.equal(appointmentConcern('my car will not start when cold'),'car will not start when cold');
+ assert.match(appointmentConcern('Not the AC. The heater blows cold only at idle.'),/Not the AC and heater blows cold only at idle/);
 });
 test('transport switches preserve all details and pickup remains a Service handoff',()=>{
  const state={completion_fallbacks:true,contact_contract_version:3,customer_account_type:'individual',customer_name:'Vince Lamartina',caller_phone:'4102790548',customer_email:'vince@callstreamai.com',vehicle_year:'2021',vehicle_make:'Ford',vehicle_model:'Bronco',vehicle_type:'Gas',service_concern:'oil change and new wipers',transport_option:'wait'};

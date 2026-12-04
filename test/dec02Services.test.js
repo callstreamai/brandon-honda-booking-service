@@ -11,8 +11,8 @@ test('natural multi-service requests select actual cards before manual fallback'
   const r=await resolve(concern);assert.deepEqual(r.service_labels,['Oil Change','Tire Rotation','Wipers']);assert.equal(r.service_recovery_action,'local');
  }
 });
-test('partial matches survive unmatched concerns; fallback only when zero cards match',async()=>{
- assert.deepEqual((await resolve('Oil change and a rattling dashboard')).service_labels,['Oil Change']);
+test('partial matches retain actual cards and add manual intake for unmatched concerns',async()=>{
+ assert.deepEqual((await resolve('Oil change and a rattling dashboard')).service_labels,['Oil Change','General Diagnosis']);
  assert.deepEqual((await resolve('My dashboard rattles')).service_labels,['General Diagnosis']);
  assert.deepEqual((await resolve('The check engine light is on')).service_labels,['CHECK ENGINE LAMP IS ON']);
  assert.deepEqual(selectNamedServices('oil leak',menu),[]);

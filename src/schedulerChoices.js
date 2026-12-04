@@ -37,17 +37,5 @@ export function appointmentNotes(input,selected,services){
  return notes;
 }
 
-// Strip conversational framing, never symptoms, conditions, or negation. Only
-// a maintenance-only request can use the canonical list formatter. Mixed or
-// diagnostic concerns keep their meaningful wording rather than becoming a
-// repair inferred from the selected service card.
-export function appointmentConcern(value){
- const raw=String(value||'').replace(/’/g,"'").replace(/\bwiperblades?\b/gi,'wiper blades');
- const clean=raw.replace(/\b(?:uh|um|oh|ya|yeah|yep)\b[,.]?/gi,' ')
-  .replace(/\b(?:i(?:'ll| will) (?:also )?(?:get|need|want|do)(?: some)?|i (?:just )?(?:need|want|would like)(?: to get)?|i have|can (?:you|i) (?:get|have)|please|as well|also)\b/gi,' ')
-  .replace(/\bmy\s+/gi,'').replace(/\s+/g,' ').replace(/\s+([,.])/g,'$1').trim().replace(/^[,.\s]+|[,.\s]+$/g,'');
- const remainder=clean.replace(/\boil (?:and filter )?(?:change|service)\b|\bchange (?:the )?oil\b|\btire rotation\b|\brotate (?:the )?tires\b|\b(?:windshield )?wiper(?:s|\s*blades?)?\b/gi,'')
-  .replace(/\b(?:and|a|an|the|some|new|replacement|replace|just|only|actually|skip|remove|cancel|no|not|do|don't|back|in|add|instead|nothing|else)\b/gi,'').replace(/[^a-z0-9]/gi,'');
- if(!remainder)return serviceSpeech(clean);
- return clean.replace(/^[a-z]/,c=>c.toUpperCase());
-}
+// Use the same neutral service description for speech and saved comments.
+export function appointmentConcern(value){return serviceSpeech(value);}

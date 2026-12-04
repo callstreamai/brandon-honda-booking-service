@@ -8,8 +8,8 @@ export function concernMatches(expected,actual){
 export async function manualConcernAvailable(page){
  return await page.getByRole('button',{name:'Toggle general diagnosis options',exact:true}).count()===1;
 }
-export async function selectManualConcern(s,input){
- const p=s.page,concern=String(input.service_concern||'').trim();
+export async function selectManualConcern(s,input,description){
+ const p=s.page,concern=String(description??input.service_concern??'').trim();
  if(!concern||concern.length>750)return {success:false,status:'service_details_required',message:'The diagnostic description must contain the customer concern and fit the scheduler’s 750-character limit. No text was truncated.'};
  s.stage='manual_concern';
  await p.getByRole('button',{name:'Toggle general diagnosis options',exact:true}).click();
@@ -36,17 +36,18 @@ export async function selectManualConcern(s,input){
  if(!concernMatches(concern,saved))throw new Error('Saved manual concern differs from the customer description');
  if(!await p.getByRole('button',{name:'Continue',exact:true}).isEnabled())throw new Error('Manual diagnosis did not enable continuation');
  s.manualConcern=saved;
+ s.manualConcernSource=input.service_concern;
  return null;
 }
 
 export async function verifyManualConcernReview(s,input){
- if(!concernMatches(input.service_concern,s.manualConcern))return false;
+ if(!concernMatches(input.service_concern,s.manualConcernSource??s.manualConcern))return false;
  const p=s.page;
  await p.getByRole('button',{name:'General Diagnostics',exact:true}).click();
  try{
   const saved=p.getByText(s.manualConcern,{exact:true});
   await saved.waitFor({state:'visible'});
-  if(!concernMatches(input.service_concern,await saved.innerText()))return false;
+  if(!concernMatches(s.manualConcern,await saved.innerText()))return false;
   s.verifiedManualConcern=s.manualConcern;
   return true;
  }finally{await p.getByRole('button',{name:'close popover window',exact:true}).click();}

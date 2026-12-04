@@ -29,8 +29,7 @@ export function closestServiceCategories(concern,menu){
 // Match each explicitly named service independently. Unmatched conversational
 // words or another concern must not erase the services that do match. The full
 // concern is retained separately in the advisor's notes.
-export function selectNamedServices(concern,menu){
- const rules=[
+export const namedServiceRules=[
   ['The Works®',/\bthe works\b/gi],
   ['Oil Change',/\b(?:oil (?:and filter )?(?:change|service)|change (?:the |my )?oil)\b/gi],
   ['Tire Rotation',/\b(?:tire rotation|rotat(?:e|ing) (?:the |my )?tires)\b/gi],
@@ -44,13 +43,16 @@ export function selectNamedServices(concern,menu){
   ['Tire Repair/Replace',/\b(?:flat tire|tire repair|tire replacement|new tires|replace (?:the |my )?tires)\b/gi],
   ['CHECK ENGINE LAMP IS ON',/\bcheck engine (?:light|lamp)(?: is on)?\b/gi]
  ];
- const text=String(concern||'');const selected=[];
- for(const[label,re]of rules){
+export function selectNamedServices(concern,menu){
+ const text=String(concern||'').replace(/’/g,"'");const selected=[];
+ for(const[label,re]of namedServiceRules){
   if(!menu.includes(label))continue;
+  re.lastIndex=0;
   let wanted=false;
   for(const match of text.matchAll(re)){
    const prefix=text.slice(0,match.index).split(/[.!?;,]|\b(?:but|and|instead)\b/i).at(-1);
-   wanted=!/\b(?:no|not|don.t|do not|skip|remove|cancel|without)\b/i.test(prefix);
+   const suffix=text.slice(match.index+match[0].length).split(/[.!?;,]|\b(?:but|and|instead)\b/i)[0];
+   wanted=!/\b(?:no|not|don.t|do not|skip|remove|cancel|without)\b/i.test(prefix)&&!/^\s+(?:(?:is|are) fine|(?:is|are) (?:not needed|okay|ok)\b)/i.test(suffix);
   }
   if(wanted)selected.push(label);
  }

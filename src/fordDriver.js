@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import {accountTypeFor,selectAccountType} from './accountType.js';
 import {resolveServices} from './serviceRecovery.js';
 import {hasServiceConcern} from './serviceMatch.js';
-import {manualConcernAvailable,selectManualConcern} from './manualConcern.js';
+import {diagnosisLabel,manualConcernAvailable,selectManualConcern} from './manualConcern.js';
 import {conversationEnded} from './sessionLifecycle.js';
 import {allowedTestCaller,bookingStore} from './bookingStore.js';
 import {bookVoiceTest} from './voiceBooking.js';
@@ -146,9 +146,7 @@ async function selectServices(s,input) {
   if(resolution.status!=='services_resolved')return fail(resolution.status,'Service matching needs a supported next step.',{...resolution,service_menu:s.menu,service_labels:'none',available_slots:[],preferred_time:'none',readback_confirmed:false});
   let labels=resolution.service_labels;
   if(labels.includes('The Works®'))labels=labels.filter(x=>!['Oil Change','Tire Rotation'].includes(x));
-  if(resolution.service_recovery_action==='manual_description'){
-    const result=await selectManualConcern(s,input);if(result)return result;
-  }else for(const label of labels){
+  for(const label of labels.filter(x=>x!==diagnosisLabel)){
     if(!s.menu.includes(label)) return fail('service_choice_required','Requested service is not in this vehicle’s menu.',{service_menu:s.menu});
     const checkbox=p.getByRole('checkbox',exact(label));
     if(!await checkbox.isChecked())await checkbox.locator('xpath=ancestor::label[1]').click();
@@ -159,6 +157,13 @@ async function selectServices(s,input) {
       await addService.click();await s.waitForReads();
     }
     if(!await checkbox.isChecked())return fail('service_not_selected','The requested service was not selected.');
+  }
+  if(resolution.service_recovery_action==='manual_description'){
+    const result=await selectManualConcern(s,input,resolution.manual_concern);if(result)return result;
+    // Ford must retain the actual service cards alongside the diagnostic entry.
+    for(const label of labels.filter(x=>x!==diagnosisLabel)){
+      if(!await p.getByRole('checkbox',exact(label)).isChecked())return fail('service_not_selected','A named service was lost while adding the diagnostic concern.');
+    }
   }
   input.service_labels=labels.join('|');
   s.fingerprint=calendarFingerprint(input);
