@@ -6,6 +6,8 @@ const requests=/\b(?:i(?:'ll| will) (?:also )?(?:get|need|want|do)(?: some)?|i (
 const removed=x=>/^(?:(?:please|actually|just)\s+)*(?:skip|remove|cancel|no\s|not\s|don't\s|do not\s)/i.test(x);
 function neutral(text){
  return text.replace(framing,' ').replace(requests,' ').replace(/\bmy\s+/gi,'')
+  .replace(/\bwhen i (?:hit|go over|drive over) (?:a )?bumps?\b/gi,'over bumps')
+  .replace(/\bwhen i (brake|accelerate|drive|turn|stop)\b/gi,(_,verb)=>'when '+({brake:'braking',accelerate:'accelerating',drive:'driving',turn:'turning',stop:'stopping'}[verb.toLowerCase()]))
   .replace(/\b([\w]+)'s\s+(?=overheating|slipping|squeaking|rattling|leaking|shaking)/gi,'$1 ')
   .replace(/\s+/g,' ').trim().replace(/^(?:(?:and|plus|just|a|an|some|the(?! works\b))\s+)+/i,'').trim();
 }

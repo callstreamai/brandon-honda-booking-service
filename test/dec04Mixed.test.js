@@ -24,3 +24,9 @@ test('routine work uses cards only while unavailable categories retain the conce
  assert.deepEqual(serviceDescription('brakes squeak',['Oil Change']).labels,[]);assert.equal(serviceDescription('brakes squeak',['Oil Change']).unmatched,'brakes squeak');
  assert.deepEqual((await resolve('The brakes are fine. Just alignment and a black navigation screen')).service_labels,['Wheel Alignment','General Diagnosis']);
 });
+
+test('corrected driving conditions are neutral in speech and persisted comments',()=>{
+ const value='oil change, new wiper blades. The dashboard rattles when I hit bumps.';
+ assert.equal(serviceSpeech(value),'oil change, new wiper blades, and dashboard rattles over bumps');
+ assert.equal(serviceDescription(value,menu).unmatched,'dashboard rattles over bumps');
+});
