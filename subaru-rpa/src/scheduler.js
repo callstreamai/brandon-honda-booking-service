@@ -3,6 +3,8 @@ import {randomUUID} from 'node:crypto';
 import {bookingFingerprint} from './bookingGate.js';
 
 const preparedSessions = new Map();
+const availabilitySessions = new Map();
+const searchKey = x => JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,x.vehicle_mileage??'', [...x.services].sort(),x.service_notes||'',x.transport]);
 async function closeSession(s) {clearTimeout(s.timer);await s.context.close().catch(()=>{});await s.browser.close().catch(()=>{});}
 async function submitPrepared(s, input) {
  const {page, chosen, dateLabel}=s;
@@ -39,13 +41,20 @@ export async function runAvailability(input, wsEndpoint) {
     return submitPrepared(s,input);
   }
   let retained=false;
-  const browser = await chromium.connectOverCDP(wsEndpoint);
-  const context = await browser.newContext();
+  const owner=typeof input.call_id==='string' && /^[a-zA-Z0-9-]{1,100}$/.test(input.call_id) ? input.call_id : null;
+  let reused=owner ? availabilitySessions.get(owner) : null;
+  if(reused) {
+    availabilitySessions.delete(owner); clearTimeout(reused.timer);
+    if(reused.key!==searchKey(input) || reused.page.isClosed() || !reused.browser.isConnected() || Date.now()-reused.created>240000) {await closeSession(reused);reused=null;}
+  }
+  const browser = reused?.browser || await chromium.connectOverCDP(wsEndpoint);
+  const context = reused?.context || await browser.newContext();
   let stage='start';
   let submissionAttempted=false;
   let page;
   try {
-    page = await context.newPage();
+    page = reused?.page || await context.newPage();
+    if(!reused) {
     await page.goto(SCHEDULER_URL, {waitUntil:'domcontentloaded', timeout:30000});
     stage='guest';
     const guest = page.locator('a.btn-start-new');
@@ -84,6 +93,8 @@ export async function runAvailability(input, wsEndpoint) {
       await page.waitForLoadState('networkidle',{timeout:15000});
       if (!/Wait at Dealership/.test(await page.locator('#selectTransportation .ui-select-match').innerText())) throw Error('transport_not_verified');
     }
+    }
+    if(reused && input.from_date<reused.pageStart) await page.goto('https://ftmyerssubaru.myvehiclesite.com/appt/time',{waitUntil:'domcontentloaded'});
     stage='calendar';
     const slots = [];
     // Headers contain month/day but no year. Match against actual dates in the
@@ -146,7 +157,14 @@ export async function runAvailability(input, wsEndpoint) {
         }
         return {success:false,status:'ready_not_submitted',prepared_session_id,slot:{date:chosen.date,time:chosen.time},contact_fields:fields,contact_entered:!!input.contact};
       }
-      if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) return {success:true,slots:selected.map(({date,time})=>({date,time})),coverage_start:input.from_date,coverage_end:input.to_date && input.to_date<lastDate ? input.to_date : lastDate,searched_pages:p+1};
+      if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) {
+        if(owner) {
+          const s={browser,context,page,key:searchKey(input),pageStart:new Date(new Date(lastDate+'T12:00:00Z').getTime()-3*86400000).toISOString().slice(0,10),created:reused?.created||Date.now()};
+          s.timer=setTimeout(()=>{if(availabilitySessions.get(owner)===s)availabilitySessions.delete(owner);closeSession(s);},Math.min(120000,Math.max(1,240000-(Date.now()-s.created))));
+          s.timer.unref();availabilitySessions.set(owner,s);retained=true;
+        }
+        return {success:true,session_reused:!!reused,slots:selected.map(({date,time})=>({date,time})),coverage_start:input.from_date,coverage_end:input.to_date && input.to_date<lastDate ? input.to_date : lastDate,searched_pages:p+1};
+      }
       if(input.prepare && lastDate>=input.from_date) return {success:false,status:'slot_unavailable'};
       const old=snap.headings.join('|');
       stage='calendar_next';
