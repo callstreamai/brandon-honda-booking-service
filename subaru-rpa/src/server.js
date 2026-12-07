@@ -5,7 +5,7 @@ import { assessBookingRequest, bookingFingerprint } from './bookingGate.js';
 import { AvailabilityCache, optionsAcrossDays } from './availabilityCache.js';
 const availabilityCache=new AvailabilityCache();
 const app=express(); app.use(express.json({limit:'24kb'}));
-const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=120000&blockAds=true` : null;
+const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=360000&blockAds=true` : null;
 if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
 function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'');const b=Buffer.from('Bearer '+secret);if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({success:false,error:'unauthorized'});next();}
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
