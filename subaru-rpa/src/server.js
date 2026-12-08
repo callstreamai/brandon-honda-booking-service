@@ -1,7 +1,7 @@
 import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
 import { runAvailability, lookupCustomer } from './scheduler.js';
-import { assessBookingRequest, bookingFingerprint } from './bookingGate.js';
+import { assessBookingRequest, bookingFingerprint, validReservationName } from './bookingGate.js';
 import { AvailabilityCache, optionsAcrossDays } from './availabilityCache.js';
 const availabilityCache=new AvailabilityCache();
 const app=express(); app.use(express.json({limit:'24kb'}));
@@ -20,6 +20,7 @@ app.post('/availability',authorize,async(req,res)=>{
 });
 app.post('/prepare-service',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
+ if(!validReservationName(x.contact?.first_name)||!validReservationName(x.contact?.last_name)) return res.status(400).json({success:false,status:'name_required',error:'missing_reservation_name'});
  if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||(x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage)))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
  if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email)||x.contact.email_confirmed!==true)) return res.status(400).json({success:false,error:'contact_not_confirmed'});
  try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false,...(result.status==='ready_not_submitted' && result.contact_entered ? {readback_fingerprint:bookingFingerprint(x,secret)}:{})});} catch(e){console.error('preparation failed',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'unknown');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
@@ -32,7 +33,9 @@ app.post('/customer/lookup',authorize,async(req,res)=>{
 // Submission deliberately disabled until the portal's definitive success and
 // uncertain-write reconciliation can be observed and verified.
 app.post('/book-service',authorize,async(req,res)=>{
- const x=normalizeRequest(req.body); const gate=assessBookingRequest(x,secret);
+ const x=normalizeRequest(req.body);
+ if(!validReservationName(x.contact?.first_name)||!validReservationName(x.contact?.last_name)) return res.status(400).json({success:false,status:'name_required',error:'missing_reservation_name'});
+ const gate=assessBookingRequest(x,secret);
  if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason});
  if(process.env.ENABLE_LIVE_BOOKING!=='true')return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});
  try {const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true,submit:true},endpoint);return res.status(result.success===true?200:result.status==='outcome_unknown'?202:409).json(result);}
