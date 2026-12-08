@@ -1,5 +1,8 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
 
+export function validReservationName(value) {
+ return typeof value==='string' && value.trim().length>0 && !/^(null|undefined|unknown|none|n\/a|na|not provided|missing)$/i.test(value.trim()) && !/\{\{.*\}\}/.test(value);
+}
 // Establish a stable digest for a specific request without persisting caller data.
 // The digest is not an appointment ID and is never evidence of a booking.
 export function bookingFingerprint(request, secret) {
@@ -14,7 +17,7 @@ export function assessBookingRequest(request, secret) {
  if(!request || typeof request!=='object') return {valid:false,reason:'missing_request'};
  if(request.customer_confirmed!==true) return {valid:false,reason:'customer_confirmation_required'};
  if(!request.contact || request.contact.email_confirmed!==true) return {valid:false,reason:'reservation_email_confirmation_required'};
- if(!request.contact.first_name || !request.contact.last_name || !request.contact.phone || !request.contact.email) return {valid:false,reason:'missing_reservation_contact'};
+ if(!validReservationName(request.contact.first_name) || !validReservationName(request.contact.last_name) || !request.contact.phone || !request.contact.email) return {valid:false,reason:'missing_reservation_contact'};
  if(!request.date || !request.time || !request.vehicle_year || !request.vehicle_make || !request.vehicle_model || !request.transport || !Array.isArray(request.services) || (!request.services.length && !request.service_notes)) return {valid:false,reason:'missing_booking_details'};
  const digest=bookingFingerprint(request, secret);
  const supplied=Buffer.from(String(request.confirmed_fingerprint||'')); const expected=Buffer.from(digest);
