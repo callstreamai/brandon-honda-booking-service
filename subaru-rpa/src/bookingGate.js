@@ -1,5 +1,24 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
 
+export function schedulingPolicy(x, now=new Date()) {
+ const work=[...(x.services||[]),x.service_notes||'',x.general_service_notes||''].join(' ').toLowerCase();
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+ const recall=/\brecall\b/.test(work);
+ const min_date=recall?new Date(new Date(today+'T12:00:00Z').getTime()+3*86400000).toISOString().slice(0,10):today;
+ const weekday_only=/\b(detail(?:ing)?|water leak|dent(?:s)?(?: repair)?)\b/.test(work);
+ const requires_dropoff=weekday_only||/\bshuttle\b/.test(work);
+ let blocked=null;
+ if(/\b(state inspection|emissions? inspection|scratch(?:es)?)\b/.test(work)) blocked='That service is not offered. Please clarify any other work you would like to schedule.';
+ if(/\b(windshield|glass work|side window|auto butler|paint sealant|ceramic coating|we owe)\b/.test(work)) blocked='Our service team handles that work. Please offer a transfer.';
+ if(/\b(special[- ]order(?:ed)? parts?|new key|key programming)\b/.test(work)&&x.parts_arrived!=='yes') blocked='Please confirm Parts or Service notified the customer that the part or key has arrived; otherwise offer Service assistance.';
+ return {min_date,weekday_only,requires_dropoff,blocked};
+}
+
+export function allowedServiceDate(date,policy) {
+ const day=new Date(date+'T12:00:00Z').getUTCDay();
+ return date>=policy.min_date&&(!policy.weekday_only||(day!==0&&day!==6));
+}
+
 export function validReservationName(value) {
  return typeof value==='string' && value.trim().length>0 && !/^(null|undefined|unknown|none|n\/a|na|not provided|missing)$/i.test(value.trim()) && !/\{\{.*\}\}/.test(value);
 }
@@ -7,7 +26,7 @@ export function validReservationName(value) {
 // The digest is not an appointment ID and is never evidence of a booking.
 export function bookingFingerprint(request, secret) {
  const services=[...(request.services||[])].map(s=>String(s).trim()).sort();
- const material={vehicle_year:request.vehicle_year,vehicle_make:request.vehicle_make,vehicle_model:request.vehicle_model,vehicle_mileage:String(request.vehicle_mileage),services,service_notes:request.service_notes||'',transport:request.transport,date:request.date,time:request.time,first_name:request.contact?.first_name,last_name:request.contact?.last_name,phone:request.contact?.phone,email:request.contact?.email};
+ const material={vehicle_year:request.vehicle_year,vehicle_make:request.vehicle_make,vehicle_model:request.vehicle_model,vehicle_mileage:String(request.vehicle_mileage),services,service_notes:request.service_notes||'',general_service_notes:request.general_service_notes??null,parts_arrived:request.parts_arrived??null,transport:request.transport,date:request.date,time:request.time,first_name:request.contact?.first_name,last_name:request.contact?.last_name,phone:request.contact?.phone,email:request.contact?.email};
  if(!secret) throw new Error('signing_secret_required');
  return createHmac('sha256',secret).update(JSON.stringify(material)).digest('hex');
 }
@@ -24,3 +43,4 @@ export function assessBookingRequest(request, secret) {
  if(supplied.length!==expected.length || !timingSafeEqual(supplied,expected)) return {valid:false,reason:'readback_stale_or_unverified'};
  return {valid:true,reason:'ready_for_safe_preparation',fingerprint:digest};
 }
+
