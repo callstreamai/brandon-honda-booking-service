@@ -1,14 +1,14 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
 
 export function schedulingPolicy(x, now=new Date()) {
- const work=[...(x.services||[]),x.service_notes||'',x.general_service_notes||''].join(' ').toLowerCase();
+ const work=[...(Array.isArray(x.services)?x.services:[]),x.service_notes||'',x.general_service_notes||''].join(' ').toLowerCase();
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  const recall=/\brecall\b/.test(work);
  const min_date=recall?new Date(new Date(today+'T12:00:00Z').getTime()+3*86400000).toISOString().slice(0,10):today;
  const weekday_only=/\b(detail(?:ing)?|water leak|dent(?:s)?(?: repair)?)\b/.test(work);
  const requires_dropoff=weekday_only||/\bshuttle\b/.test(work);
  let blocked=null;
- if(/\b(state inspection|emissions? inspection|scratch(?:es)?)\b/.test(work)) blocked='That service is not offered. Please clarify any other work you would like to schedule.';
+ if(/\b(state inspections?|emissions? inspections?|scratch(?:es)?|car wash(?:es)?)\b/.test(work)) blocked='That service is not offered by the dealership. Please clarify any other work you would like to schedule.';
  if(/\b(windshield|glass work|side window|auto butler|paint sealant|ceramic coating|we owe)\b/.test(work)) blocked='Our service team handles that work. Please offer a transfer.';
  if(/\b(special[- ]order(?:ed)? parts?|new key|key programming)\b/.test(work)&&x.parts_arrived!=='yes') blocked='Please confirm Parts or Service notified the customer that the part or key has arrived; otherwise offer Service assistance.';
  return {min_date,weekday_only,requires_dropoff,blocked};
