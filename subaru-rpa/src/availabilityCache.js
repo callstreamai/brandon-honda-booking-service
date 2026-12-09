@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 
-export function optionsAcrossDays(slots, max=12) {
+export function optionsAcrossDays(slots, max=160) {
  const groups=new Map();
  for(const slot of slots){if(!groups.has(slot.date))groups.set(slot.date,[]);groups.get(slot.date).push(slot);}
  const dates=[...groups.keys()].sort(); if(!dates.length)return [];
@@ -32,4 +32,5 @@ export class AvailabilityCache {
   return null;
  }
 }
+
 
