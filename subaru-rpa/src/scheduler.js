@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import {randomUUID} from 'node:crypto';
-import {bookingFingerprint, schedulingPolicy, allowedServiceDate} from './bookingGate.js';
+import {bookingFingerprint, schedulingPolicy, allowedServiceSlot, inspectConfirmation} from './bookingGate.js';
 
 const preparedSessions = new Map();
 const availabilitySessions = new Map();
@@ -21,16 +21,9 @@ async function submitPrepared(s, input) {
           await confirm.click({timeout:15000,noWaitAfter:true});
           // The header renders before the async service sidebar. Wait for all
           // matching details, rather than rejecting an incompletely rendered page.
-          const expected={dateLabel,time:input.target_time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`,services:input.services,email:input.contact.email,first:input.contact.first_name,last:input.contact.last_name};
-          const matches=({expected,report=false})=>{
-            const norm=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
-            const text=norm(document.body.innerText);
-            const has=s=>text.includes(norm(s));
-            const checks={confirmed:/appointment confirmed!/i.test(text),date:has(expected.dateLabel),time:has(expected.time),transport:has(expected.transport),vehicle:has(expected.vehicle),services:expected.services.every(has),email:has(expected.email),first:has(expected.first),last:has(expected.last)};
-            return report?checks:Object.values(checks).every(Boolean);
-          };
-          await page.waitForFunction(matches,{expected},{timeout:15000}).catch(()=>{});
-          const checks=await page.evaluate(matches,{expected,report:true});
+          const expected={dateLabel,time:input.target_time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`,services:input.services,first:input.contact.first_name,last:input.contact.last_name};
+          await page.waitForFunction(inspectConfirmation,{expected},{timeout:15000}).catch(()=>{});
+          const checks=await page.evaluate(inspectConfirmation,{expected,report:true});
           const verified=Object.values(checks).every(Boolean);
           console.log('CONFIRMATION_CHECK',JSON.stringify(checks));
           if(verified) return {success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
@@ -134,7 +127,7 @@ export async function runAvailability(input, wsEndpoint) {
         for (let rowIndex=0;rowIndex<snap.rows.length;rowIndex++) { const row=snap.rows[rowIndex]; if(row[col]) slots.push({date,time:clean(row[col]),rowIndex,col}); }
       }
       const policy=schedulingPolicy(input);
-      const selected=slots.filter(s=>s.date>=input.from_date && (!input.to_date || s.date<=input.to_date) && allowedServiceDate(s.date,policy));
+      const selected=slots.filter(s=>s.date>=input.from_date && (!input.to_date || s.date<=input.to_date) && allowedServiceSlot(s,policy));
       const chosen=input.prepare ? selected.find(s=>s.date===input.from_date && s.time===input.target_time) : null;
       if (chosen) {
         stage='select_slot';
@@ -229,4 +222,5 @@ export async function lookupCustomer({name,phone}, wsEndpoint) {
     return {success:true,status:'continued_to_vehicle_identity_unverified',found:null,can_continue:true};
   } finally { await context.close(); await browser.close(); }
 }
+
 
