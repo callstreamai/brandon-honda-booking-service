@@ -1,10 +1,10 @@
 import { chromium } from 'playwright-core';
 import {randomUUID} from 'node:crypto';
-import {bookingFingerprint} from './bookingGate.js';
+import {bookingFingerprint, schedulingPolicy, allowedServiceDate} from './bookingGate.js';
 
 const preparedSessions = new Map();
 const availabilitySessions = new Map();
-const searchKey = x => JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,x.vehicle_mileage??'', [...x.services].sort(),x.service_notes||'',x.transport]);
+const searchKey = x => JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,x.vehicle_mileage??'', [...x.services].sort(),x.service_notes||'',x.general_service_notes??null,x.parts_arrived??null,x.transport]);
 async function closeSession(s) {clearTimeout(s.timer);await s.context.close().catch(()=>{});await s.browser.close().catch(()=>{});}
 async function submitPrepared(s, input) {
  const {page, chosen, dateLabel}=s;
@@ -19,10 +19,20 @@ async function submitPrepared(s, input) {
           attempted=true;
           page.on('response', response=>{ try { const req=response.request(); if(req.method()!=='GET') console.log('SUBMISSION_RESPONSE',JSON.stringify({method:req.method(),path:new URL(response.url()).pathname,status:response.status()})); } catch (_) {} });
           await confirm.click({timeout:15000,noWaitAfter:true});
-          await page.waitForFunction(() => /Appointment Confirmed!/i.test(document.body.innerText), {timeout:15000});
-          const visible=(await page.locator('body').innerText()).slice(0,12000);
-          const lower=visible.toLowerCase();
-          const verified=/\bAppointment Confirmed!/i.test(visible) && visible.includes(dateLabel) && visible.includes(input.target_time) && visible.includes(input.transport) && lower.includes(`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`.toLowerCase()) && input.services.every(service=>visible.includes(service)) && lower.includes(input.contact.email.toLowerCase()) && lower.includes(input.contact.first_name.toLowerCase()) && lower.includes(input.contact.last_name.toLowerCase());
+          // The header renders before the async service sidebar. Wait for all
+          // matching details, rather than rejecting an incompletely rendered page.
+          const expected={dateLabel,time:input.target_time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`,services:input.services,email:input.contact.email,first:input.contact.first_name,last:input.contact.last_name};
+          const matches=({expected,report=false})=>{
+            const norm=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+            const text=norm(document.body.innerText);
+            const has=s=>text.includes(norm(s));
+            const checks={confirmed:/appointment confirmed!/i.test(text),date:has(expected.dateLabel),time:has(expected.time),transport:has(expected.transport),vehicle:has(expected.vehicle),services:expected.services.every(has),email:has(expected.email),first:has(expected.first),last:has(expected.last)};
+            return report?checks:Object.values(checks).every(Boolean);
+          };
+          await page.waitForFunction(matches,{expected},{timeout:15000}).catch(()=>{});
+          const checks=await page.evaluate(matches,{expected,report:true});
+          const verified=Object.values(checks).every(Boolean);
+          console.log('CONFIRMATION_CHECK',JSON.stringify(checks));
           if(verified) return {success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
           return {success:false,status:'outcome_unknown',message:'Submission attempted; confirmation details could not be verified. Do not retry automatically.'};
 
@@ -79,10 +89,17 @@ export async function runAvailability(input, wsEndpoint) {
       if (await option.count() !== 1) throw Error('service_not_available');
       await option.check();
     }
-    if (input.service_notes) {
+    // A general concern creates a separate MISC work item. Matched work belongs
+    // in a selected service's comment, never duplicated in General Service.
+    const general=input.general_service_notes===undefined?input.service_notes:input.general_service_notes;
+    if (input.service_notes && input.services.length && input.general_service_notes!==undefined) {
+      const row=page.locator('tr[ng-repeat="s in services.otherFiltered"]').filter({has:page.getByRole('checkbox',{name:input.services[0],exact:true})});
+      await row.locator('textarea[ng-model="s.comment"]').fill(input.service_notes);
+    }
+    if (general) {
       const text = page.locator('textarea[ng-model="services.general.comment"]');
       if (await text.count() !== 1) throw Error('general_request_field_ambiguous');
-      await text.fill(input.service_notes);
+      await text.fill(general);
     }
     await page.getByRole('button',{name:/^Next/}).first().click();
     await page.waitForURL('**/appt/time', {timeout:30000});
@@ -116,18 +133,21 @@ export async function runAvailability(input, wsEndpoint) {
         lastDate = date;
         for (let rowIndex=0;rowIndex<snap.rows.length;rowIndex++) { const row=snap.rows[rowIndex]; if(row[col]) slots.push({date,time:clean(row[col]),rowIndex,col}); }
       }
-      const selected=slots.filter(s=>s.date>=input.from_date && (!input.to_date || s.date<=input.to_date));
+      const policy=schedulingPolicy(input);
+      const selected=slots.filter(s=>s.date>=input.from_date && (!input.to_date || s.date<=input.to_date) && allowedServiceDate(s.date,policy));
       const chosen=input.prepare ? selected.find(s=>s.date===input.from_date && s.time===input.target_time) : null;
       if (chosen) {
         stage='select_slot';
         await page.locator('#portal-chiclet-table tbody tr').nth(chosen.rowIndex).locator('td[ng-repeat]').nth(chosen.col).locator('button').evaluate(button=>button.click());
         stage='slot_dialog';
         const dialog=page.getByRole('button',{name:'OK',exact:true});
-        if(await dialog.isVisible().catch(()=>false)) await dialog.click();
+        if(await dialog.isVisible().catch(()=>false)) await dialog.click({timeout:3000}).catch(async error=>{if(!page.url().includes('/appt/confirm'))throw error;});
         stage='advance_to_confirm';
         await page.getByRole('button',{name:/^Next/}).first().evaluate(button=>button.click());
         stage='confirm_dialog';
-        if(await dialog.isVisible().catch(()=>false)) await dialog.click();
+        // The time-page alert can disappear during navigation. Do not spend the
+        // default action timeout waiting to click a dialog already dismissed.
+        if(!page.url().includes('/appt/confirm') && await dialog.isVisible().catch(()=>false)) await dialog.click({timeout:3000}).catch(async error=>{if(!page.url().includes('/appt/confirm'))throw error;});
         stage='confirm_navigation';
         await page.waitForURL('**/appt/confirm',{timeout:15000});
         stage='confirm_review';
@@ -209,3 +229,4 @@ export async function lookupCustomer({name,phone}, wsEndpoint) {
     return {success:true,status:'continued_to_vehicle_identity_unverified',found:null,can_continue:true};
   } finally { await context.close(); await browser.close(); }
 }
+
