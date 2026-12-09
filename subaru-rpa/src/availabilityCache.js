@@ -14,7 +14,7 @@ export function optionsAcrossDays(slots, max=12) {
 }
 export class AvailabilityCache {
  constructor(ttl=120000){this.ttl=ttl;this.entries=new Map();}
- key(x){return createHash('sha256').update(JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,String(x.vehicle_mileage),[...x.services].sort(),x.service_notes||'',x.transport])).digest('hex');}
+ key(x){return createHash('sha256').update(JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,String(x.vehicle_mileage),[...x.services].sort(),x.service_notes||'',x.general_service_notes??null,x.parts_arrived??null,x.transport])).digest('hex');}
  put(x,result,now=Date.now()){
   if(!result.success||!result.coverage_start||!result.coverage_end||!result.slots?.length)return;
   const k=this.key(x), prior=(this.entries.get(k)||[]).filter(e=>now-e.at<this.ttl);
@@ -32,3 +32,4 @@ export class AvailabilityCache {
   return null;
  }
 }
+
