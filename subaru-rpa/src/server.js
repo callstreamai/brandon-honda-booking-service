@@ -1,7 +1,7 @@
 import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
 import { runAvailability, lookupCustomer } from './scheduler.js';
-import { assessBookingRequest, bookingFingerprint, validReservationName, schedulingPolicy, allowedServiceDate } from './bookingGate.js';
+import { assessBookingRequest, bookingFingerprint, validReservationName, schedulingPolicy, allowedServiceSlot } from './bookingGate.js';
 import { AvailabilityCache, optionsAcrossDays } from './availabilityCache.js';
 const availabilityCache=new AvailabilityCache();
 const app=express(); app.use(express.json({limit:'24kb'}));
@@ -11,7 +11,7 @@ function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
 // Voice pathway sends exact scheduler labels separated by |; retain array support.
 function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return x;}
-function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceDate(x.date,p))return 'The selected date does not meet the service requirements. Recalls require three calendar days; detail, water leaks and dent repairs require a weekday.';return null;}
+function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require three business days; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
 app.post('/availability',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
  const policyMessage=policyError(x);if(policyMessage)return res.status(400).json({success:false,status:'policy_required',message:policyMessage,has_slots:false});
@@ -26,7 +26,7 @@ app.post('/prepare-service',authorize,async(req,res)=>{
  const policyMessage=policyError(x,true);if(policyMessage)return res.status(400).json({success:false,status:'policy_required',message:policyMessage});
  if(!validReservationName(x.contact?.first_name)||!validReservationName(x.contact?.last_name)) return res.status(400).json({success:false,status:'name_required',error:'missing_reservation_name'});
  if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||(x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage)))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
- if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email)||x.contact.email_confirmed!==true)) return res.status(400).json({success:false,error:'contact_not_confirmed'});
+ if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email))) return res.status(400).json({success:false,error:'contact_not_confirmed'});
  try{const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,slot_held:false,...(result.status==='ready_not_submitted' && result.contact_entered ? {readback_fingerprint:bookingFingerprint(x,secret)}:{})});} catch(e){console.error('preparation failed',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'unknown');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
 app.post('/customer/lookup',authorize,async(req,res)=>{
@@ -94,4 +94,5 @@ if(process.env.RUN_DEPENDENCY_AUDIT==='true') {
  child.on('exit',()=>{try{const a=JSON.parse(output);const issues=Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,fixAvailable:x.fixAvailable,via:(x.via||[]).filter(v=>typeof v==='object').map(v=>({name:v.name,range:v.range}))}));console.log('DEPENDENCY_AUDIT',JSON.stringify({counts:a.metadata?.vulnerabilities,issues}));}catch(_){console.error('DEPENDENCY_AUDIT_FAILED');}});
  child.on('error',()=>console.error('DEPENDENCY_AUDIT_FAILED'));
 }
+
 
