@@ -1,4 +1,28 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
+
+// A patience message must resume the existing search, never launch it again.
+export class PendingSearches {
+ constructor(waitMs=10000,ttl=120000){this.waitMs=waitMs;this.ttl=ttl;this.jobs=new Map();}
+ async start(owner,work){
+  if(!owner)return {success:false,has_slots:false,error:'missing_call_id'};
+  if(this.jobs.size>=128)return {success:false,has_slots:false,error:'search_capacity'};
+  const id=randomUUID();
+  const promise=Promise.resolve().then(work).catch(()=>({success:false,has_slots:false,error:'scheduler_unavailable'}));
+  const job={owner,promise};this.jobs.set(id,job);
+  const expiry=setTimeout(()=>this.jobs.delete(id),this.ttl);expiry.unref?.();
+  let timer;
+  const result=await Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve({pending:true,search_id:id}),this.waitMs);})]);
+  clearTimeout(timer);if(!result.pending)this.jobs.delete(id);
+  return result;
+ }
+ async resume(owner,id){
+  const job=this.jobs.get(id);
+  if(!job||job.owner!==owner)return {success:false,has_slots:false,error:'search_expired'};
+  let timer;
+  const result=await Promise.race([job.promise,new Promise(resolve=>{timer=setTimeout(()=>resolve({success:false,has_slots:false,error:'scheduler_timeout'}),105000);})]);
+  clearTimeout(timer);return result;
+ }
+}
 
 export function optionsAcrossDays(slots, max=160) {
  const groups=new Map();
