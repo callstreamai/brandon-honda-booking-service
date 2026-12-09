@@ -2,8 +2,9 @@ import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
 import { runAvailability, lookupCustomer } from './scheduler.js';
 import { assessBookingRequest, bookingFingerprint, validReservationName, schedulingPolicy, allowedServiceSlot } from './bookingGate.js';
-import { AvailabilityCache, optionsAcrossDays } from './availabilityCache.js';
+import { AvailabilityCache, optionsAcrossDays, PendingSearches } from './availabilityCache.js';
 const availabilityCache=new AvailabilityCache();
+const pendingSearches=new PendingSearches();
 const app=express(); app.use(express.json({limit:'24kb'}));
 const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=360000&blockAds=true` : null;
 if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
@@ -14,12 +15,14 @@ function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='
 function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require three business days; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
 app.post('/availability',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
- const policyMessage=policyError(x);if(policyMessage)return res.status(400).json({success:false,status:'policy_required',message:policyMessage,has_slots:false});
+ const reply=(body,status=200)=>res.status(status).json({pending:false,search_id:null,...body});
+ if(x.search_id)return reply(await pendingSearches.resume(x.call_id,x.search_id));
+ const policyMessage=policyError(x);if(policyMessage)return reply({success:false,status:'policy_required',message:policyMessage,has_slots:false});
  if (!x.from_date) x.from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
- if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || (x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage))) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return res.status(400).json({success:false,error:'invalid_request'});
+ if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || (x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage))) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return reply({success:false,error:'invalid_request'});
  const p=schedulingPolicy(x);if(x.from_date<p.min_date)x.from_date=p.min_date;
- try {const cached=availabilityCache.get(x);if(cached)return res.json(cached);const result=await runAvailability(x,endpoint);availabilityCache.put(x,result);res.json({...result,slots:optionsAcrossDays(result.slots||[]),has_slots:result.success===true && Array.isArray(result.slots) && result.slots.length>0});} catch(e) {console.error('availability failed', /^scheduler_stage_[a-z_]+$/.test(e.message) ? e.message : 'unknown'); res.status(502).json({success:false,error:'scheduler_unavailable'});}
+ try {const cached=availabilityCache.get(x);if(cached)return reply(cached);const search=async()=>{const result=await runAvailability(x,endpoint);availabilityCache.put(x,result);return {...result,slots:optionsAcrossDays(result.slots||[]),has_slots:result.success===true && Array.isArray(result.slots) && result.slots.length>0};};reply(x.allow_pending===true?await pendingSearches.start(x.call_id,search):await search());} catch(e) {console.error('availability failed', /^scheduler_stage_[a-z_]+$/.test(e.message) ? e.message : 'unknown'); reply({success:false,error:'scheduler_unavailable'});}
 });
 app.post('/prepare-service',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
