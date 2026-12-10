@@ -63,8 +63,11 @@ export async function runAvailability(input, wsEndpoint) {
     const guest = page.locator('a.btn-start-new');
     await guest.click();
     stage='vehicle';
+    stage='vehicle_year';
     await page.locator('#newVehicleYear').selectOption({label:input.vehicle_year});
+    stage='vehicle_make';
     await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
+    stage='vehicle_model';
     await page.locator('#newVehicleModel').selectOption({label:input.vehicle_model}, {timeout:15000});
     if(input.vehicle_mileage !== null && input.vehicle_mileage !== undefined && input.vehicle_mileage !== '') {
     const mileage = page.locator('#newVehicleMileage');
@@ -73,6 +76,7 @@ export async function runAvailability(input, wsEndpoint) {
     await mileage.pressSequentially(String(input.vehicle_mileage));
     if ((await mileage.inputValue()).replace(/\D/g,'') !== String(input.vehicle_mileage).replace(/^0+/,'')) throw Error('mileage_not_verified');
     }
+    stage='vehicle_begin';
     await page.getByRole('button',{name:'Begin'}).click();
     await page.waitForURL('**/appt/services', {timeout:30000});
     stage='services';
@@ -194,6 +198,10 @@ export async function runAvailability(input, wsEndpoint) {
       try { const body=await page.locator('body').innerText({timeout:2500}); diagnostic.visible_text=body.slice(0,3000).replaceAll(input.contact?.email||'__absent__','[email]').replaceAll(input.contact?.first_name||'__absent__','[name]').replaceAll(input.contact?.last_name||'__absent__','[name]').replace(/(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/g,'[phone]'); } catch (_) {}
       console.error('SUBMISSION_UNCERTAIN',JSON.stringify(diagnostic));
       return {success:false,status:'outcome_unknown',message:'Submission was attempted but has not been verified. Do not retry automatically.'};
+    }
+    if(stage.startsWith('vehicle')) {
+      const fields=await page.evaluate(()=>Object.fromEntries(['Year','Make','Model'].map(k=>{const s=document.querySelector('#newVehicle'+k);return [k,s?{selected:s.selectedOptions[0]?.textContent,options:[...s.options].map(o=>o.textContent)}:null];}))).catch(()=>null);
+      console.error('VEHICLE_SELECTION_FAILED',JSON.stringify({stage,fields}));
     }
     throw new Error('scheduler_stage_'+stage);
   } finally { if(!retained) {await context.close().catch(()=>{}); await browser.close().catch(()=>{});} }
