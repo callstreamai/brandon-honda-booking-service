@@ -7,7 +7,7 @@ export class PendingSearches {
   if(!owner)return {success:false,has_slots:false,error:'missing_call_id'};
   if(this.jobs.size>=128)return {success:false,has_slots:false,error:'search_capacity'};
   const id=randomUUID();
-  const promise=Promise.resolve().then(work).catch(()=>({success:false,has_slots:false,error:'scheduler_unavailable'}));
+  const promise=Promise.resolve().then(work).catch(error=>{const stage=/^scheduler_stage_[a-z_]+$/.test(error?.message||'')?error.message:'connection_or_unknown';console.error('AVAILABILITY_FAILED',stage);return {success:false,has_slots:false,error:'scheduler_unavailable'};});
   const job={owner,promise};this.jobs.set(id,job);
   const expiry=setTimeout(()=>this.jobs.delete(id),this.ttl);expiry.unref?.();
   let timer;
