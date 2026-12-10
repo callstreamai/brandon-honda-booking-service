@@ -21,7 +21,7 @@ async function submitPrepared(s, input) {
           await confirm.click({timeout:15000,noWaitAfter:true});
           // The header renders before the async service sidebar. Wait for all
           // matching details, rather than rejecting an incompletely rendered page.
-          const expected={dateLabel,time:input.target_time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`,services:input.services,first:input.contact.first_name,last:input.contact.last_name};
+          const expected={dateLabel,time:input.target_time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${s.selectedVehicleModel||input.vehicle_model}`,services:input.services,first:input.contact.first_name,last:input.contact.last_name};
           await page.waitForFunction(inspectConfirmation,{expected},{timeout:15000}).catch(()=>{});
           const checks=await page.evaluate(inspectConfirmation,{expected,report:true});
           const verified=Object.values(checks).every(Boolean);
@@ -55,6 +55,7 @@ export async function runAvailability(input, wsEndpoint) {
   let stage='start';
   let submissionAttempted=false;
   let page;
+  let selectedVehicleModel=reused?.selectedVehicleModel || input.vehicle_model;
   try {
     page = reused?.page || await context.newPage();
     if(!reused) {
@@ -63,12 +64,27 @@ export async function runAvailability(input, wsEndpoint) {
     const guest = page.locator('a.btn-start-new');
     await guest.click();
     stage='vehicle';
+    // Angular reloads the model list after year/make changes. Wait for those
+    // requests before choosing from the list; stale options can belong to a different year.
+    const waitVehicleOptions=()=>page.waitForFunction(()=>{
+      const injector=window.angular?.element(document.body).injector();
+      const model=document.querySelector('#newVehicleModel');
+      return injector && injector.get('$http').pendingRequests.length===0 && model && !model.disabled && model.options.length>1;
+    },null,{timeout:15000});
+    await waitVehicleOptions();
     stage='vehicle_year';
     await page.locator('#newVehicleYear').selectOption({label:input.vehicle_year});
+    await waitVehicleOptions();
     stage='vehicle_make';
     await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
+    await waitVehicleOptions();
     stage='vehicle_model';
-    await page.locator('#newVehicleModel').selectOption({label:input.vehicle_model}, {timeout:15000});
+    const modelOptions=await page.locator('#newVehicleModel option').allTextContents();
+    // Before the standalone WRX model, this exact vehicle is catalogued as Impreza WRX.
+    const alias=input.vehicle_make.toLowerCase()==='subaru' && Number(input.vehicle_year)<=2014 && Number(input.vehicle_year)>=2002 && /^wrx$/i.test(input.vehicle_model) ? 'Impreza WRX' : null;
+    selectedVehicleModel=modelOptions.includes(input.vehicle_model)?input.vehicle_model:alias && modelOptions.includes(alias)?alias:null;
+    if(!selectedVehicleModel) throw Error('model_not_available');
+    await page.locator('#newVehicleModel').selectOption({label:selectedVehicleModel}, {timeout:15000});
     if(input.vehicle_mileage !== null && input.vehicle_mileage !== undefined && input.vehicle_mileage !== '') {
     const mileage = page.locator('#newVehicleMileage');
     await mileage.press('ControlOrMeta+a');
@@ -162,11 +178,11 @@ export async function runAvailability(input, wsEndpoint) {
           if((await phone.inputValue()).replace(/\D/g,'')!==input.contact.phone.replace(/\D/g,'') || await page.locator('#emailAddress').inputValue()!==input.contact.email) throw Error('contact_not_verified');
         }
 
-        if(input.submit) {retained=true;return submitPrepared({page,browser,context,chosen,dateLabel},input);}
+        if(input.submit) {retained=true;return submitPrepared({page,browser,context,chosen,dateLabel,selectedVehicleModel},input);}
         let prepared_session_id;
         if(input.contact) {
           prepared_session_id=randomUUID();
-          const s={page,browser,context,chosen,dateLabel,fingerprint:bookingFingerprint(input,process.env.WEBHOOK_SECRET)};
+          const s={page,browser,context,chosen,dateLabel,selectedVehicleModel,fingerprint:bookingFingerprint(input,process.env.WEBHOOK_SECRET)};
           s.timer=setTimeout(()=>{preparedSessions.delete(prepared_session_id);closeSession(s);},90000);
           s.timer.unref();
           preparedSessions.set(prepared_session_id,s);
@@ -176,7 +192,7 @@ export async function runAvailability(input, wsEndpoint) {
       }
       if(!input.prepare && (selected.length || (input.to_date && lastDate>input.to_date))) {
         if(owner) {
-          const s={browser,context,page,key:searchKey(input),pageStart:new Date(new Date(lastDate+'T12:00:00Z').getTime()-3*86400000).toISOString().slice(0,10),created:reused?.created||Date.now()};
+          const s={browser,context,page,selectedVehicleModel,key:searchKey(input),pageStart:new Date(new Date(lastDate+'T12:00:00Z').getTime()-3*86400000).toISOString().slice(0,10),created:reused?.created||Date.now()};
           s.timer=setTimeout(()=>{if(availabilitySessions.get(owner)===s)availabilitySessions.delete(owner);closeSession(s);},Math.min(120000,Math.max(1,240000-(Date.now()-s.created))));
           s.timer.unref();availabilitySessions.set(owner,s);retained=true;
         }
