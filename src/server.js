@@ -1,9 +1,8 @@
 import {searchKnowledge} from './knowledgeSearch.js';
-import {audioOperation,transcribeClip,checkEmail,audioStats,closeAudio} from './audioRecovery.js';
+import {audioOperation,checkEmail,audioStats,closeAudio} from './audioRecovery.js';
 import {valetReview,pickupCorrectionState} from './valet.js';
 import http from 'node:http';
 import {appointmentPreferences} from './appointmentPreferences.js';
-import {sendChangeRequest} from './changeRequest.js';
 import {createChangeDraftHandler} from './changeDraft.js';
 import {nextSchedulingStep,schedulingDecision} from './schedulingResume.js';
 import {lookupProfile} from './profileLookup.js';
@@ -29,9 +28,9 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/health')return send(200,{status:'ok',dealer:dealer.name,dealer_code:dealer.code,browserless_configured:!!process.env.BROWSERLESS_API_KEY,booking_enabled:!!process.env.BOOKING_STORE_PATH&&!!process.env.BROWSERLESS_API_KEY,booking_scope:'all_callers',durable_store_configured:!!process.env.BOOKING_STORE_PATH,recovery_configured:!!process.env.OPENAI_API_KEY&&process.env.EXTERNAL_RECOVERY_ENABLED==='true',...browserStats(),...audioStats()});
   if(!authorized(req))return send(401,{success:false,status:'unauthorized'});
   const paths={'/prepare':'prepare','/availability':'availability','/book':'book','/sessions/close':'close','/booking/review':'review','/booking/state':'inspect'};
-  if(req.method!=='POST'||(!paths[req.url]&&!['/speech/open','/speech/recover','/speech/close','/speech/check-email','/speech/test','/knowledge/search','/valet/review','/appointment-change/request','/profile/lookup','/policy','/conversation/help','/appointments/lookup','/appointments/link','/receipts/gmail','/appointments/reconcile-cancel','/appointments/receipt','/cancel/review','/cancel','/cancel/state'].includes(req.url)))return send(404,{success:false,status:'not_found'});
+  if(req.method!=='POST'||(!paths[req.url]&&!['/speech/open','/speech/recover','/speech/close','/speech/check-email','/knowledge/search','/valet/review','/appointment-change/request','/profile/lookup','/policy','/conversation/help','/appointments/lookup','/appointments/link','/receipts/gmail','/appointments/reconcile-cancel','/appointments/receipt','/cancel/review','/cancel','/cancel/state'].includes(req.url)))return send(404,{success:false,status:'not_found'});
   let raw='';try{
-    for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>(req.url==='/speech/test'&&process.env.AUDIO_TEST_ENABLED==='true'?2000000:32768)){send(413,{success:false,status:'too_large'});return;}}
+    for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>32768){send(413,{success:false,status:'too_large'});return;}}
     const parsed=JSON.parse(raw),input=scrub(parsed);if(!input||Array.isArray(input)||typeof input!=='object')return send(400,{success:false,status:'invalid_body'});
     // Preserve a literal "none" in an email answer, not unresolved variables elsewhere.
     if(req.url==='/conversation/help'&&input.scope==='email'&&parsed.last_user_message==='none')input.last_user_message='none';
@@ -45,7 +44,6 @@ const server=http.createServer(async(req,res)=>{
     if(input.state)input.state=normalizeResponseState(input.state);
     if(req.url==='/speech/check-email')return send(200,checkEmail(input));
     if(['/speech/open','/speech/recover','/speech/close'].includes(req.url))return send(200,await audioOperation(req.url.split('/').pop(),input));
-    if(req.url==='/speech/test'){if(process.env.AUDIO_TEST_ENABLED!=='true'||!allowedTestCaller(input))return send(403,{success:false,status:'test_disabled'});return send(200,await transcribeClip(Buffer.from(String(input.pcm_base64||''),'base64'),input.audio_field));}
     if(req.url==='/knowledge/search')return send(200,await searchKnowledge(input));
     if(req.url==='/appointment-change/request')return send(200,await handleChangeDraft(input));
     if(req.url==='/receipts/gmail'){if(!allowedTestCaller(input))return send(403,{accepted:false});const store=bookingStore(),record=input.appointment_id?store.byId(input.appointment_id):input.booking_call_id?store.byCall(input.booking_call_id):null;if(!record||record.phone!==String(input.caller_phone).replace(/\D/g,''))return send(404,{accepted:false});return send(200,ingestReceipt(input.email,store,input.appointment_id,input.booking_call_id));}
