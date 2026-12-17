@@ -115,8 +115,12 @@ export async function runAvailability(input, wsEndpoint) {
     // in a selected service's comment, never duplicated in General Service.
     const general=input.general_service_notes===undefined?input.service_notes:input.general_service_notes;
     if (input.service_notes && input.services.length && input.general_service_notes!==undefined) {
-      const row=page.locator('tr[ng-repeat="s in services.otherFiltered"]').filter({has:page.getByRole('checkbox',{name:input.services[0],exact:true})});
-      await row.locator('textarea[ng-model="s.comment"]').fill(input.service_notes);
+      // Keep the caller's recall details on Recall even when another service was selected first.
+      const target=input.services.includes('Recall')?'Recall':input.services[0];
+      const row=page.locator('tr[ng-repeat="s in services.otherFiltered"]').filter({has:page.getByRole('checkbox',{name:target,exact:true})});
+      const comment=row.locator('textarea[ng-model="s.comment"]');
+      await comment.fill(input.service_notes);
+      if(target==='Recall' && (await comment.inputValue()).trim()!==input.service_notes.trim())throw Error('recall_comment_not_verified');
     }
     if (general) {
       const text = page.locator('textarea[ng-model="services.general.comment"]');
