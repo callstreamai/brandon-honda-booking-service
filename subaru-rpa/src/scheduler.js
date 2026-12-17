@@ -79,9 +79,18 @@ export async function runAvailability(input, wsEndpoint) {
     await page.locator('#newVehicleMake').selectOption({label:input.vehicle_make});
     await waitVehicleOptions();
     stage='vehicle_model';
-    const modelOptions=await page.locator('#newVehicleModel option').allTextContents();
+
     // Before the standalone WRX model, this exact vehicle is catalogued as Impreza WRX.
     const alias=input.vehicle_make.toLowerCase()==='subaru' && Number(input.vehicle_year)<=2014 && Number(input.vehicle_year)>=2002 && /^wrx$/i.test(input.vehicle_model) ? 'Impreza WRX' : null;
+    // Previous model options can remain visible during the portal's debounce.
+    await page.waitForFunction(([year,make,model,alias])=>{
+      const field=k=>document.querySelector('#newVehicle'+k);
+      const selected=k=>field(k)?.selectedOptions[0]?.textContent.trim();
+      return selected('Year')===year && selected('Make')===make && !field('Model').disabled &&
+        [...field('Model').options].some(o=>o.textContent===model || (alias && o.textContent===alias));
+    },[String(input.vehicle_year),input.vehicle_make,input.vehicle_model,alias],{timeout:15000});
+    await waitVehicleOptions();
+    const modelOptions=await page.locator('#newVehicleModel option').allTextContents();
     selectedVehicleModel=modelOptions.includes(input.vehicle_model)?input.vehicle_model:alias && modelOptions.includes(alias)?alias:null;
     if(!selectedVehicleModel) throw Error('model_not_available');
     await page.locator('#newVehicleModel').selectOption({label:selectedVehicleModel}, {timeout:15000});
@@ -246,5 +255,6 @@ export async function lookupCustomer({name,phone}, wsEndpoint) {
     return {success:true,status:'continued_to_vehicle_identity_unverified',found:null,can_continue:true};
   } finally { await context.close(); await browser.close(); }
 }
+
 
 
