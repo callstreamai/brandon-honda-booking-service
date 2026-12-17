@@ -20,7 +20,10 @@ export function schedulingPolicy(x, now=new Date()) {
  const work=[...(Array.isArray(x.services)?x.services:[]),x.service_notes||'',x.general_service_notes||''].join(' ').toLowerCase();
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  const recall=/\brecall\b/.test(work);
- const min_date=recall?addBusinessDays(today,3):today;
+ const earliest=new Date(now.getTime()+72*3600000);
+ const florida=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ const min_date=recall?florida.format(earliest):today;
+ const min_time=recall?new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(earliest):null;
  const shuttle=/\bshuttle\b/.test(work);
  const weekday_only=shuttle||/\b(detail(?:ing)?|water leak|dent(?:s)?(?: repair)?)\b/.test(work);
  const requires_dropoff=weekday_only;
@@ -28,7 +31,13 @@ export function schedulingPolicy(x, now=new Date()) {
  if(/\b(state inspections?|emissions? inspections?|scratch(?:es)?|car wash(?:es)?)\b/.test(work)) blocked='That service is not offered by the dealership. Please clarify any other work you would like to schedule.';
  if(/\b(windshield|glass work|side window|auto butler|paint sealant|ceramic coating|we owe)\b/.test(work)) blocked='Our service team handles that work. Please offer a transfer.';
  if(/\b(special[- ]order(?:ed)? parts?|new key|key programming)\b/.test(work)&&x.parts_arrived!=='yes') blocked='Please confirm Parts or Service notified the customer that the part or key has arrived; otherwise offer Service assistance.';
- return {min_date,weekday_only,requires_dropoff,shuttle,blocked};
+ if(typeof x.vehicle_make==="string" && Array.isArray(x.services) && !/^subaru$/i.test(x.vehicle_make.trim())){
+  const maintenance=new Set(['Oil and Filter Change','Rotate And Balance','Air Filter','Cabin Filter','Wiper Replacement','4 Wheel Alignment','*Rotate Tires','Battery Service']);
+  const concerns=/\b(repair\w*|diagnos\w*|check engine|warning|light came on|not working|won.t|not moving|noise|knock\w*|leak\w*|vibrat\w*|broken|flat|nail|puncture|blowing|inoperative|brake pads?|recall)\b/i;
+  const routine=/\b(maintenance|oil change|rotation|fluid|flush|filter|tune.up|spark plugs?|belt replacement|wiper blades?|alignment|balance|battery replacement|tire installation)\b/i;
+  if(concerns.test(work)||(x.services||[]).some(s=>!maintenance.has(s))||(!x.services?.length&&!routine.test(work))||(x.general_service_notes&&!routine.test(x.general_service_notes))) blocked='For other makes we can schedule routine maintenance only. Offer Service for repairs or diagnostics.';
+ }
+ return {min_date,min_time,weekday_only,requires_dropoff,shuttle,blocked};
 }
 
 export function allowedServiceDate(date,policy) {
@@ -38,10 +47,12 @@ export function allowedServiceDate(date,policy) {
 
 export function allowedServiceSlot(slot,policy) {
  if(!allowedServiceDate(slot.date,policy))return false;
- if(!policy.shuttle)return true;
+ if(!policy.shuttle && !policy.min_time)return true;
  const m=/^(\d{1,2}):(\d{2}) ([AP]M)$/.exec(slot.time||'');
  if(!m)return false;
  const minutes=(Number(m[1])%12+(m[3]==='PM'?12:0))*60+Number(m[2]);
+ if(policy.min_time && slot.date===policy.min_date && minutes*60<policy.min_time.split(":").reduce((v,n)=>v*60+Number(n),0))return false;
+ if(!policy.shuttle)return true;
  return minutes>=8*60&&minutes<16*60;
 }
 
@@ -69,5 +80,6 @@ export function assessBookingRequest(request, secret) {
  if(supplied.length!==expected.length || !timingSafeEqual(supplied,expected)) return {valid:false,reason:'readback_stale_or_unverified'};
  return {valid:true,reason:'ready_for_safe_preparation',fingerprint:digest};
 }
+
 
 
