@@ -1,9 +1,20 @@
+import {randomUUID} from 'node:crypto';
 import {inputFingerprint,policyDecision,isServiceDate} from './policy.js';
 import {calendarFingerprint} from './appointmentPreferences.js';
 import {readbackFields} from './schedulerChoices.js';
 import {normalizeResponseState} from './responseValues.js';
 import {hasServiceConcern} from './serviceMatch.js';
 const yes=v=>v===true||v==='true';
+export const openingLine='Please bear with me for a moment while I check appointment times that fit your request.';
+export const progressLine='Thanks for your patience. I’m still checking for an opening.';
+export function preparationInput(input,policy){
+ if(!yes(input.completion_fallbacks)||!input.call_id||['cancel','reschedule'].includes(input.existing_action)||
+    !['individual','business'].includes(input.customer_account_type)||policy.action!=='schedule')return null;
+ const fuel=['Gas','Hybrid','Diesel','Electric'].includes(input.vehicle_type)?input.vehicle_type:null;
+ const early=!fuel||input.vehicle_mileage==null||!input.vehicle_model||!input.vehicle_year||!input.vehicle_make;
+ return {...input,background_prepare:true,early_form:early,vehicle_type:fuel,transport_option:'dropoff',
+  ...(early||!yes(input.service_complete)?{service_complete:false,service_concern:null,service_free_text:null,initial_request:null}:{})};
+}
 export function searchInput(input){
  const out=normalizeResponseState(input);
  for(const key of ['preferred_date','preferred_time'])if(['none','null','undefined',''].includes(String(out[key]??'').trim().toLowerCase()))out[key]=null;
@@ -22,7 +33,7 @@ export function canPrefetch(input){
  policyDecision(input).action==='schedule';
 }
 export const searchKey=i=>JSON.stringify([calendarFingerprint(i),i.preferred_date||null,yes(i.earliest_requested),i.preferred_time||null,i.service_recovery_answer||null,i.time_preference||null]);
-export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacity=20}={}){
+export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacity=20,noticeMs=15000}={}){
  const jobs=new Map();
  const prune=()=>{for(const [id,j]of jobs)if(j.finished!==null&&now()-j.finished>ttlMs)jobs.delete(id);};
  function start(raw){
@@ -36,7 +47,35 @@ export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacit
  }
  return {
   start(input){if(!canPrefetch(searchInput(input)))return {status:'not_started'};const job=start(input);return {status:job?(job.finished!==null?'ready':'searching'):'capacity'};},
-  async consume(input){const prior=jobs.get(input.call_id);const job=start(input);if(!job)return {success:false,status:'capacity'};const t=now();const result=await job.promise;if(jobs.get(input.call_id)!==job)return {success:false,status:'availability_superseded',available_slots:[]};return {...result,...(yes(input.completion_fallbacks)&&result.success&&/^\d{4}-\d{2}-\d{2}$/.test(String(result.preferred_date||''))?readbackFields({...input,preferred_time:result.preferred_time||input.preferred_time},result.preferred_date):{}),prefetch_used:prior===job,prefetch_wait_ms:now()-t,prefetch_total_ms:job.finished-job.started};},
+  async consume(input){
+   const id=input.call_id,prior=jobs.get(id);
+   const timed=yes(input.availability_progress);
+   const token=timed&&input.availability_ticket;
+   const defaults=timed?{availability_line:openingLine,availability_ticket:'none'}:{};
+   // Resume by call and opaque ticket only. Never redo a search after a timeout.
+   if(token&&(!prior||prior.ticket!==token))return {...defaults,success:false,status:'availability_superseded',available_slots:[]};
+   const job=token?prior:start(input);
+   if(!job)return {...defaults,success:false,status:'capacity'};
+   const t=now();
+   let timer,result;
+   try{
+    result=timed&&!token&&job.finished===null?
+      await Promise.race([job.promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),noticeMs);})]):
+      await job.promise;
+   }finally{clearTimeout(timer);}
+   if(jobs.get(id)!==job)return {...defaults,success:false,status:'availability_superseded',available_slots:[]};
+   if(result===null&&job.finished===null){
+    job.ticket??=randomUUID();
+    return {success:true,status:'still_searching',availability_ticket:job.ticket,availability_line:progressLine,
+      preferred_date:input.preferred_date||'none',preferred_time:input.preferred_time||'none',
+      time_preference:input.time_preference||'none',earliest_requested:input.earliest_requested,
+      service_labels:input.service_labels,booking_notes:input.booking_notes,readback_confirmed:false};
+   }
+   result??=job.result;
+   return {...defaults,...result,...(yes(input.completion_fallbacks)&&result.success&&/^\d{4}-\d{2}-\d{2}$/.test(String(result.preferred_date||''))?
+    readbackFields({...input,preferred_time:result.preferred_time||input.preferred_time},result.preferred_date):{}),
+    prefetch_used:prior===job,prefetch_wait_ms:now()-t,prefetch_total_ms:job.finished-job.started};
+  },
   async close(id){const job=jobs.get(id);if(job)await job.promise;jobs.delete(id);},
   size(){prune();return jobs.size;}
  };

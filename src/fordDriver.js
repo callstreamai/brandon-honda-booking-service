@@ -33,7 +33,7 @@ async function selectLabeled(input) {
   if(!await input.isChecked())await input.locator('xpath=ancestor::label[1]').click();
   if(!await input.isChecked())throw new Error('Labeled selection was not applied');
 }
-setInterval(()=>{for(const [key,p]of preparations)if(Date.now()-p.at>idleMs)preparations.delete(key); for(const [key,s] of sessions) if(Date.now()-s.touched>idleMs && !s.busy){sessions.delete(key);void close(s);} },60000).unref();
+setInterval(()=>{for(const [key,p]of preparations)if(Date.now()-p.at>idleMs)preparations.delete(key); for(const [key,s] of sessions) if(Date.now()-s.touched>(s.stage==='vehicle_form'?120000:idleMs) && !s.busy){sessions.delete(key);void close(s);} },60000).unref();
 let reaping;
 function releaseEndedSessions(){
  if(reaping)return reaping;
@@ -90,11 +90,32 @@ async function newSession(input) {
     s.stage='account_selection';s.accountType=await selectAccountType(page,input.customer_account_type);
     s.stage='guest_entry';await page.getByRole('button',exact('button to proceed as a new customer')).click();
     const make=page.getByLabel('Make',{exact:true});await make.waitFor({state:'visible'});
+    s.stage='vehicle_form';s.applied={};return s;
+  } catch(cause){
+    const e=new Error('Ford read failed');e.stage=s.stage;
+    const message=String(cause?.message||'');
+    e.detail=message.split('\n')[0].replace(/https?:\/\/\S+|wss?:\/\/\S+/g,'[URL]').split(process.env.BROWSERLESS_API_KEY||'__no_key__').join('[secret]').slice(0,240);
+    e.kind=/strict mode violation/i.test(message)?'ambiguous_control':/closed|disconnect/i.test(message)?'browser_closed':cause?.name==='TimeoutError'?'control_timeout':'browser_action_error';
+    e.screen=await page.locator('h1,h2').allTextContents().catch(()=>[]);
+    await close(s);throw e;
+  }
+  } finally {pendingConnections--;}
+}
+
+// Only select confirmed fields. Pause on the same form while intake continues.
+export function canResumeForm(s,input){
+  return s.stage==='vehicle_form'&&s.accountType===accountTypeFor(input)&&
+    Object.entries(s.applied).every(([field,value])=>value===input[field]);
+}
+async function fillVehicle(s,input,partial){
+    const page=s.page;
     for(const [field,label] of [['vehicle_make','Make'],['vehicle_year','Year'],['vehicle_model','Model'],['vehicle_type','Vehicle Type']]){
+      if(s.applied[field]===input[field]&&input[field])continue;
+      if(!input[field]&&partial)return null;
       s.stage=field;
       if(!input[field]) {await close(s);return fail('vehicle_details_required',`Please provide ${label}.`,{missing_field:field});}
       const completion=[true,'true'].includes(input.completion_fallbacks);
-      await s.waitForReads();
+      if(field!=='vehicle_make')await s.waitForReads();
       let result=await choose(page.getByLabel(label,{exact:true}),input[field],completion);
       if(result&&completion&&field==='vehicle_year'){
         const year=nearestYears(input.vehicle_year,result.choices)[0];
@@ -118,7 +139,11 @@ async function newSession(input) {
         if(choices.length===1)result=await choose(page.getByLabel(label,{exact:true}),choices[0],true);
       }
       if(result){await close(s);return fail('vehicle_choice_required',`The supplied ${label} is not listed for this vehicle selection.`,{missing_field:field,choices:result.choices,adapter_question:`I have ${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}. The online scheduler does not list that ${label.toLowerCase()} for this selection. Would you like me to connect you with Service to arrange the appointment?`});}
+      s.applied[field]=input[field];
+      s.stage='vehicle_form';
     }
+    if(partial&&input.vehicle_mileage==null)return null;
+    s.vehicleFingerprint=vehicleFingerprint(input);
     s.selectedVehicle={};
     for(const [key,id]of [['make','make-input'],['year','year-input'],['model','model-input'],['type','vehicle-type-input']])s.selectedVehicle[key]=(await page.locator('#'+id+' option:checked').textContent()).trim();
     // Ford supplies an estimated mileage. Do not present that estimate as the caller's mileage.
@@ -128,16 +153,7 @@ async function newSession(input) {
     await page.getByRole('heading',exact('Selected Services Will Be Added To Your Reservation')).waitFor();
     await page.getByRole('checkbox').first().waitFor({state:'attached'});
     s.menu=await page.getByRole('checkbox').evaluateAll(xs=>xs.map(x=>(x.closest('label')?.innerText||'').trim()));
-    s.stage='services';return s;
-  } catch(cause){
-    const e=new Error('Ford read failed');e.stage=s.stage;
-    const message=String(cause?.message||'');
-    e.detail=message.split('\n')[0].replace(/https?:\/\/\S+|wss?:\/\/\S+/g,'[URL]').split(process.env.BROWSERLESS_API_KEY||'__no_key__').join('[secret]').slice(0,240);
-    e.kind=/strict mode violation/i.test(message)?'ambiguous_control':/closed|disconnect/i.test(message)?'browser_closed':cause?.name==='TimeoutError'?'control_timeout':'browser_action_error';
-    e.screen=await page.locator('h1,h2').allTextContents().catch(()=>[]);
-    await close(s);throw e;
-  }
-  } finally {pendingConnections--;}
+    s.stage='services';return null;
 }
 
 async function selectServices(s,input) {
@@ -237,6 +253,8 @@ export async function operate(operation,input) {
   if(!key||key.includes('{{')) return fail('call_id_required','A unique call identifier is required.');
   if(operation==='prepare'&&input.background_prepare===true){
     if(active.has(key)&&!preparations.has(key))return {success:true,status:'preparing'};
+    // Leave the last slot for a caller already at the calendar.
+    if(input.early_form&&!sessions.has(key)&&!preparations.has(key)&&sessions.size+pendingConnections>=sessionLimit-1)return {status:'deferred'};
     const ready=sessions.get(key),needsServices=[true,'true'].includes(input.service_complete)&&hasServiceConcern(input.service_concern);
     if(ready?.vehicleFingerprint===vehicleFingerprint(input)&&(!needsServices&&['services','service_location','calendar'].includes(ready.stage)||needsServices&&ready.serviceFingerprint===serviceFingerprint(input)&&['service_location','calendar'].includes(ready.stage)))return {success:true,status:'prepared'};
     const target=[vehicleFingerprint(input),[true,'true'].includes(input.service_complete)&&hasServiceConcern(input.service_concern)?serviceFingerprint(input):null].join('|');
@@ -276,11 +294,17 @@ export async function operate(operation,input) {
       if(operation==='book'&&isAuthorizedTestBooking(input))return await commitTestBooking(s,input);
       return await prepareTestReview(s,input);
     }
+    if(s&&canResumeForm(s,input))s.fingerprint=calendarFingerprint(input);
     if(s&&s.vehicleFingerprint===vehicleFingerprint(input)&&(s.stage==='services'||s.stage==='service_location'&&s.serviceFingerprint===serviceFingerprint(input)))s.fingerprint=calendarFingerprint(input);
     if(s&&(s.fingerprint!==calendarFingerprint(input)||Date.now()-s.touched>idleMs||s.page.isClosed())) {sessions.delete(key);await close(s);s=null;}
     const calendarReused=!!s&&s.stage==='calendar';
     if(!s){s=await newSession(input);if(s.success===false)return s;sessions.set(key,s);}
     s.busy=true;s.touched=Date.now();
+    if(s.stage==='vehicle_form'){
+      const error=await fillVehicle(s,input,operation==='prepare'&&input.early_form===true);
+      if(error){sessions.delete(key);return error;}
+      if(s.stage==='vehicle_form')return {success:true,status:'vehicle_form_ready'};
+    }
     if(operation==='prepare'){
       if(s.stage==='services'&&[true,'true'].includes(input.service_complete)&&hasServiceConcern(input.service_concern)){const result=await selectServices(s,input);if(result)return result;}
       return {success:true,status:s.stage==='service_location'?'service_location_ready':'services_ready',service_menu:s.menu,verified_account_type:s.accountType,next_step:input.service_concern?'policy_hook':'service_need'};
