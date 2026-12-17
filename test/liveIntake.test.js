@@ -30,11 +30,23 @@ test('PO-459 declines resolve on first reply, avoid speaking or emailing alias a
   assert.equal(r.email_helper_status,'accepted',utterance);assert.equal(r.email_question,'');assert.equal(r.email_spoken,'none');assert.ok(isFiller(r.customer_email));
   const i={...intake,...r};assert.equal(schedulingDecision(i,{}).intake_field,'fuel_gas_confirmation');
   assert.equal(bookingContact({...i,confirmation_method:'Both',sms_consent:'true'}).confirmation_method,'Text');
-  assert.equal(bookingContact({...i,confirmation_method:'Email',sms_consent:false}).confirmation_method,'Phone');
+  const quiet=bookingContact({...i,confirmation_method:'None',sms_consent:false});
+  assert.equal(quiet.confirmation_method,'Email');assert.ok(isFiller(quiet.customer_email));assert.equal(quiet.sms_consent,false);
   const updated=await recoverEmail({...intake,previous_email:r.customer_email,utterance:'updated@example.com'},{});
   assert.equal(updated.customer_email,'updated@example.com');
   assert.equal(bookingContact({...updated,confirmation_method:'Email'}).confirmation_method,'Email');
  }
  assert.notEqual(confirmedEmailState({...intake,email_declined:true}).customer_email,confirmedEmailState({...intake,call_id:'alias-2',email_declined:true}).customer_email);
  assert.ok(!isFiller((await recoverEmail({...intake,existing_action:'cancel',utterance:'None.'},{})).customer_email));
+});
+test('Grand Touring uses the Corsair entry only when the full trim is not listed',()=>{
+ assert.equal(equivalentModel('Lincoln Corsair Grand Touring',['AVIATOR','CORSAIR']),'CORSAIR');
+ assert.equal(equivalentModel('Corsair Grand Touring',['CORSAIR','CORSAIR GRAND TOURING']),'CORSAIR GRAND TOURING');
+});
+test('an identical unresolved fragment gets one clarification and a later correction still wins',async()=>{
+ const b={...intake,call_id:'bad-fragment',utterance:'sam at gma'};
+ assert.equal((await recoverEmail(b,{})).email_helper_status,'clarify');
+ const second=await recoverEmail(b,{});
+ assert.ok(isFiller(second.customer_email));assert.equal(second.email_helper_status,'accepted');
+ assert.equal((await recoverEmail({...b,utterance:'sam@example.com'},{})).customer_email,'sam@example.com');
 });

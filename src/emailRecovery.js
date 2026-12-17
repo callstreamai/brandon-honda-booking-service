@@ -30,6 +30,26 @@ export function spelledEmail(value){
  return validEmail(candidate)?candidate:null;
 }
 export async function recoverEmail(body,env=process.env,fetcher=fetch){
+ const answer=await resolveEmail(body,env,fetcher);
+ if(!(Number(body.contact_contract_version)>=3)||!body.call_id||['cancel','reschedule'].includes(body.existing_action))return answer;
+ const key=String(body.call_id);
+ if(answer.email_helper_status==='accepted'){
+  const state=attempts.get(key);if(state)state.misses=0;
+  return answer;
+ }
+ if(!['clarify','required_unavailable'].includes(answer.email_helper_status))return answer;
+ // Allow one targeted clarification. A repeated fragment must not restart collection.
+ const state=attempts.get(key)||{n:0,at:Date.now()};
+ state.misses=(state.misses||0)+1;
+ if(state.misses===1&&answer.email_helper_status==='clarify'&&attempts.size<500){attempts.set(key,state);return answer;}
+ attempts.delete(key);
+ return fillerResult(key);
+}
+function fillerResult(key){
+ const alias=fillerFor(key);
+ return {success:true,email_confirmed:true,email_accepted:true,email_declined:false,customer_email:alias,email_candidate:alias,email_helper_status:'accepted',email_spoken:'none',email_question:'',email_resume_node:'policy_hook',email_model_used:false};
+}
+async function resolveEmail(body,env,fetcher){
  const streamlined=Number(body.contact_contract_version)>=3&&!['cancel','reschedule'].includes(body.existing_action);
  let utterance=String(body.last_user_message&&!String(body.last_user_message).includes('{{')?body.last_user_message:body.utterance||'').slice(0,1400);const previous=String(body.previous_email||'').slice(0,254);
  if(env.AUDIO_FALLBACK_ENABLED==='true'&&body.audio_supported===true&&previous&&previous!=='none'&&!previous.includes('{{')&&!validEmail(previous)&&![true,'true'].includes(body.audio_fallback_attempted))return {success:true,email_helper_status:'audio_required',audio_field:'email',recognition_problem:true,email_confirmed:false};
@@ -39,7 +59,7 @@ export async function recoverEmail(body,env=process.env,fetcher=fetch){
  const unavailable=(!utterance.trim()&&([true,'true'].includes(body.previous_declined)||body.email_intake_route==='account_support'))||/\b(?:leave (?:it|the email|that|email) (?:out|blank)|skip (?:it|email|the email)|no email|(?:don.t|do not) (?:have|want(?: to (?:give|provide|share))?|use|need) (?:an? |my |the )?email|(?:can.t|cannot|unable to) (?:give|provide|share) (?:an? |my |the )?email|without (?:an? |my |the )?email)\b/i.test(utterance);
  if(streamlined&&body.call_id&&(unavailable||explicitSkip(utterance)||/\b(?:don.t|do not) want to (?:give|provide|share) (?:anything|it)|\b(?:skip|leave out) (?:this|that)\b|\b(?:rather not|prefer not to|decline to) (?:share|provide|give)\b/i.test(utterance))){
   attempts.delete(String(body.call_id));
-  return result(fillerFor(body.call_id));
+  return fillerResult(body.call_id);
  }
  if(required&&(unavailable||streamlined&&/\b(?:don.t|do not) want to (?:give|provide|share) (?:anything|it)|\b(?:skip|leave out) (?:this|that)\b/i.test(utterance)))return {...result(null,false,streamlined?'The online scheduler needs an email address. Would you like me to connect you with Service for help?':'The scheduler requires an email address to book your appointment. What email address can we use?'),customer_email:'none',email_required_explained:true,email_resume_node:'policy_hook',email_helper_status:streamlined||[true,'true'].includes(body.email_required_explained)?'required_unavailable':'clarify'};
  if(!utterance.trim())return result(null);

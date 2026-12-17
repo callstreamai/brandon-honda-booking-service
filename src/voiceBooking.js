@@ -42,7 +42,8 @@ export function reviewMatches(input,selectedServices,screen){
 export function bookingContact(input){
  if(!isFiller(input.customer_email))return input;
  const text=['Both','Text'].includes(input.confirmation_method)&&[true,'true'].includes(input.sms_consent);
- return {...input,confirmation_method:text?'Text':'Phone',sms_consent:text};
+ // Ford only lists Text, Email and Both. Without SMS consent use only the non-deliverable alias.
+ return {...input,confirmation_method:text?'Text':'Email',sms_consent:text};
 }
 export async function bookVoiceTest(s,input){
  input=bookingContact(input);
