@@ -5,8 +5,6 @@ import {readbackFields} from './schedulerChoices.js';
 import {normalizeResponseState} from './responseValues.js';
 import {hasServiceConcern} from './serviceMatch.js';
 const yes=v=>v===true||v==='true';
-export const openingLine='Please bear with me for a moment while I check appointment times that fit your request.';
-export const progressLine='Thanks for your patience. I’m still checking for an opening.';
 export function preparationInput(input,policy){
  if(!yes(input.completion_fallbacks)||!input.call_id||['cancel','reschedule'].includes(input.existing_action)||
     !['individual','business'].includes(input.customer_account_type)||policy.action!=='schedule')return null;
@@ -51,9 +49,9 @@ export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacit
    const id=input.call_id,prior=jobs.get(id);
    const timed=yes(input.availability_progress);
    const token=timed&&input.availability_ticket;
-   const defaults=timed?{availability_line:openingLine,availability_ticket:'none'}:{};
+   const defaults=timed?{availability_ticket:'none'}:{};
    // Resume by call and opaque ticket only. Never redo a search after a timeout.
-   if(token&&(!prior||prior.ticket!==token))return {...defaults,success:false,status:'availability_superseded',available_slots:[]};
+   if((yes(input.availability_resume)&&!token)||(token&&(!prior||prior.ticket!==token)))return {...defaults,success:false,status:'availability_superseded',available_slots:[]};
    const job=token?prior:start(input);
    if(!job)return {...defaults,success:false,status:'capacity'};
    const t=now();
@@ -66,7 +64,7 @@ export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacit
    if(jobs.get(id)!==job)return {...defaults,success:false,status:'availability_superseded',available_slots:[]};
    if(result===null&&job.finished===null){
     job.ticket??=randomUUID();
-    return {success:true,status:'still_searching',availability_ticket:job.ticket,availability_line:progressLine,
+    return {success:true,status:'still_searching',availability_ticket:job.ticket,
       preferred_date:input.preferred_date||'none',preferred_time:input.preferred_time||'none',
       time_preference:input.time_preference||'none',earliest_requested:input.earliest_requested,
       service_labels:input.service_labels,booking_notes:input.booking_notes,readback_confirmed:false};
