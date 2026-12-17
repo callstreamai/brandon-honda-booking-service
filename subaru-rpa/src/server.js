@@ -12,7 +12,7 @@ function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
 // Voice pathway sends exact scheduler labels separated by |; retain array support.
 function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return x;}
-function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require at least 72 hours; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
+function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require at least 72 hours excluding weekends; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
 app.post('/availability',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
  const reply=(body,status=200)=>res.status(status).json({pending:false,search_id:null,...body});

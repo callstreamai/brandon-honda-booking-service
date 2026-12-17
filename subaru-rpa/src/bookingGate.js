@@ -16,14 +16,32 @@ export function addBusinessDays(date,days) {
  return d.toISOString().slice(0,10);
 }
 
+// Count full Florida weekday hours. Use UTC only as a local calendar
+// counter: both daylight-saving changes occur on excluded Sundays.
+function recallCutoff(today,now) {
+ const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);
+ const day=86400000;
+ let cursor=Date.parse(today+'T'+clock+'Z')+now.getUTCMilliseconds();
+ let remaining=72*3600000;
+ while(remaining>0){
+  const untilMidnight=day-cursor%day;
+  if([0,6].includes(new Date(cursor).getUTCDay())){cursor+=untilMidnight;continue;}
+  const counted=Math.min(remaining,untilMidnight);
+  cursor+=counted;
+  remaining-=counted;
+ }
+ // Appointments start on whole minutes, never round the cutoff down.
+ const local=new Date(Math.ceil(cursor/60000)*60000).toISOString();
+ return {date:local.slice(0,10),time:local.slice(11,19)};
+}
+
 export function schedulingPolicy(x, now=new Date()) {
  const work=[...(Array.isArray(x.services)?x.services:[]),x.service_notes||'',x.general_service_notes||''].join(' ').toLowerCase();
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
- const recall=/\brecall\b/.test(work);
- const earliest=new Date(now.getTime()+72*3600000);
- const florida=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
- const min_date=recall?florida.format(earliest):today;
- const min_time=recall?new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(earliest):null;
+ const recall=/\brecalls?\b/.test(work);
+ const cutoff=recall?recallCutoff(today,now):null;
+ const min_date=cutoff?.date??today;
+ const min_time=cutoff?.time??null;
  const shuttle=/\bshuttle\b/.test(work);
  const weekday_only=shuttle||/\b(detail(?:ing)?|water leak|dent(?:s)?(?: repair)?)\b/.test(work);
  const requires_dropoff=weekday_only;
