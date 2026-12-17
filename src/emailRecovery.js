@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 // Per-call scheduler-only alias. No customer identifier, mailbox, or messaging consent.
-export const isFiller=email=>/^declined-[0-9a-f]{16}@noemail\.alphalabs\.cloud$/i.test(email||'');
-export const fillerFor=id=>'declined-'+createHash('sha256').update(String(id)).digest('hex').slice(0,16)+'@noemail.alphalabs.cloud';
+export const isFiller=email=>/^(?:na|declined-)[0-9a-f]{16}@noemail\.alphalabs\.cloud$/i.test(email||'');
+export const fillerFor=id=>'na'+createHash('sha256').update(String(id)).digest('hex').slice(0,16)+'@noemail.alphalabs.cloud';
 const explicitSkip=value=>/^(?:(?:oh|um|uh|well|sorry)[, ]+)?(?:none(?: at all)?|not applicable|n[. /-]?a|no(?:pe)?(?: thanks| thank you)?|skip(?: it| that)?|pass|i (?:do not|don't|dont) have one|i(?:'d| would)? (?:prefer|rather) not(?: to)?(?: (?:give|provide|share) (?:it|that|one|my email))?|(?:just )?(?:use )?(?:my )?(?:phone|text) only)[.!, ]*$/i.test(String(value||'').trim().replace(/’/g,"'"));
 export const validEmail=x=>typeof x==='string'&&x.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(x);
 export const spokenEmail=x=>String(x).split('').map(c=>({'@':' at ','.':' dot ','-':' dash ','_':' underscore ','+':' plus '}[c]||c+' ')).join('').replace(/\s+/g,' ').trim();

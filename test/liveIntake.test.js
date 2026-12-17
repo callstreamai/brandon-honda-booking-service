@@ -50,3 +50,14 @@ test('an identical unresolved fragment gets one clarification and a later correc
  assert.ok(isFiller(second.customer_email));assert.equal(second.email_helper_status,'accepted');
  assert.equal((await recoverEmail({...b,utterance:'sam@example.com'},{})).customer_email,'sam@example.com');
 });
+test('Ford contact step accepts at most 45 characters, including the alias domain',async()=>{
+ const fallback=await recoverEmail({...intake,utterance:'None.'},{});
+ assert.ok(fallback.customer_email.length<=45);
+ assert.match(fallback.customer_email,/^na[a-f0-9]{16}@noemail\.alphalabs\.cloud$/);
+ const exact='a'.repeat(33)+'@example.com';
+ assert.equal(exact.length,45);
+ assert.equal(bookingContact({...intake,customer_email:exact}).customer_email,exact);
+ const long=bookingContact({...intake,customer_email:'b'+exact,confirmation_method:'Both',sms_consent:true});
+ assert.equal(long.customer_email,fallback.customer_email);
+ assert.equal(long.confirmation_method,'Text');
+});

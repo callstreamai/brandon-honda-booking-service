@@ -2,7 +2,7 @@ import {timeSpeech} from './slots.js';
 import {serviceSummaryFor} from './serviceSummary.js';
 import {isValet,normalizeAddress} from './valet.js';
 import {accountTypeFor} from './accountType.js';
-import {validEmail,isFiller} from './emailRecovery.js';
+import {validEmail,isFiller,fillerFor} from './emailRecovery.js';
 import {inputFingerprint} from './policy.js';
 import {voiceBookingAllowed,bookingStore,publicRecord,phoneDigits} from './bookingStore.js';
 import {prepareTestReview,commitTestBooking,inspectTestBooking} from './testBooking.js';
@@ -40,7 +40,10 @@ export function reviewMatches(input,selectedServices,screen){
  return true;
 }
 export function bookingContact(input){
- if(!isFiller(input.customer_email))return input;
+ // Ford's contact form truncates the email at 45 characters. Never send a clipped address.
+ const overLimit=Number(input.contact_contract_version)>=3&&input.call_id&&validEmail(input.customer_email)&&input.customer_email.length>45;
+ if(!isFiller(input.customer_email)&&!overLimit)return input;
+ if(overLimit)input={...input,customer_email:fillerFor(input.call_id)};
  const text=['Both','Text'].includes(input.confirmation_method)&&[true,'true'].includes(input.sms_consent);
  // Ford only lists Text, Email and Both. Without SMS consent use only the non-deliverable alias.
  return {...input,confirmation_method:text?'Text':'Email',sms_consent:text};
