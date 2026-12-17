@@ -61,7 +61,7 @@ async function resolveEmail(body,env,fetcher){
   attempts.delete(String(body.call_id));
   return fillerResult(body.call_id);
  }
- if(required&&(unavailable||streamlined&&/\b(?:don.t|do not) want to (?:give|provide|share) (?:anything|it)|\b(?:skip|leave out) (?:this|that)\b/i.test(utterance)))return {...result(null,false,streamlined?'The online scheduler needs an email address. Would you like me to connect you with Service for help?':'The scheduler requires an email address to book your appointment. What email address can we use?'),customer_email:'none',email_required_explained:true,email_resume_node:'policy_hook',email_helper_status:streamlined||[true,'true'].includes(body.email_required_explained)?'required_unavailable':'clarify'};
+ if(required&&(unavailable||streamlined&&/\b(?:don.t|do not) want to (?:give|provide|share) (?:anything|it)|\b(?:skip|leave out) (?:this|that)\b/i.test(utterance)))return {...result(null,false,streamlined?'Would you like me to connect you with Service for help?':'The scheduler requires an email address to book your appointment. What email address can we use?'),customer_email:'none',email_required_explained:true,email_resume_node:'policy_hook',email_helper_status:streamlined||[true,'true'].includes(body.email_required_explained)?'required_unavailable':'clarify'};
  if(!utterance.trim())return result(null);
  // Literal, standalone email is unambiguous; do not run a model on ordinary input.
  if(validEmail(utterance.trim()))return result(utterance.trim());
@@ -103,8 +103,8 @@ async function resolveEmail(body,env,fetcher){
  else if(n.local&&(n.awaitingDomain||validEmail('x@'+(emailPart(unframe(utterance))||'')))){const domain=emailPart(unframe(utterance));if(domain&&validEmail(n.local+'@'+domain)){n.awaitingDomain=false;return result(n.local+'@'+domain);}if(!streamlined)return result(null,false,'Please spell the domain after the at sign, including the part after the dot.');}
  const spelled=spelledEmail(utterance);if(spelled)return result(spelled);
  if(n.lastUtterance===utterance&&n.lastResult)return n.lastResult;
- if(streamlined&&(n.turns||0)>=4)return {...result(null,false,'The online scheduler needs an email address. Would you like me to connect you with Service for help?'),email_helper_status:'required_unavailable'};
- if(!key||n.n>=(streamlined?3:6)||attempts.size>=500)return streamlined?{...result(null,false,'The online scheduler needs an email address. Would you like me to connect you with Service for help?'),email_helper_status:'required_unavailable'}:result(null,false,'Please spell the part before the at sign, followed by at and the full domain.');
+ if(streamlined&&(n.turns||0)>=4)return {...result(null,false,'Would you like me to connect you with Service for help?'),email_helper_status:'required_unavailable'};
+ if(!key||n.n>=(streamlined?3:6)||attempts.size>=500)return streamlined?{...result(null,false,'Would you like me to connect you with Service for help?'),email_helper_status:'required_unavailable'}:result(null,false,'Please spell the part before the at sign, followed by at and the full domain.');
  if(env.EXTERNAL_RECOVERY_ENABLED!=='true'||!env.OPENAI_API_KEY||!env.OPENAI_MODEL)return result(null);
  n.n++;n.at=now;attempts.set(key,n);
  let timer;const controller=new AbortController();

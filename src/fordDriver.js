@@ -46,16 +46,27 @@ function releaseEndedSessions(){
 }
 setInterval(()=>{void releaseEndedSessions();},30000).unref();
 
-async function choose(select, value, settled=false) {
+async function choose(select, value, settled, timeout=4000) {
   const escaped=String(value).trim().replace(/[\s-]/g,'').split('').map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\s-]*');
-  const wanted=select.locator('option').filter({hasText:new RegExp('^'+escaped+'$','i')});
-  if(!settled)try {await wanted.first().waitFor({state:'attached',timeout:12000});}catch{}
-  const options=(await select.locator('option').allTextContents()).map(x=>x.trim());
+  const wanted=select.locator('option:enabled').filter({hasText:new RegExp('^'+escaped+'$','i')});
+  if(!settled)try {await wanted.first().waitFor({state:'attached',timeout});}catch(e){if(e.name!=='TimeoutError')throw e;}
+  const options=(await select.locator('option:enabled').allTextContents()).map(x=>x.trim());
   const normalized=x=>String(x).toLowerCase().replace(/[\s-]/g,'');
   const match=options.filter(x=>normalized(x)===normalized(value));
   if(match.length!==1) return {status:'choice_required',choices:options.filter(Boolean)};
-  await select.selectOption({label:match[0]});
+  await select.selectOption({label:match[0]},{timeout});
   return null;
+}
+
+// Ford can render a dependent control before populating its options. Only
+// re-read this locator, never navigate, create a session, or repeat a write.
+export async function chooseReady(select,value,preparing=false){
+  const first=await choose(select,value,true);
+  if(!first)return null;
+  const retry=await choose(select,value,false,preparing?2500:4000);
+  if(!retry)return null;
+  const empty=!retry.choices.some(x=>!/^(-+|select\b.*|choose\b.*|make|year|model|vehicle type|loading\b.*)$/i.test(x));
+  return {...retry,empty};
 }
 
 async function newSession(input) {
@@ -107,7 +118,7 @@ export function canResumeForm(s,input){
   return s.stage==='vehicle_form'&&s.accountType===accountTypeFor(input)&&
     Object.entries(s.applied).every(([field,value])=>value===input[field]);
 }
-async function fillVehicle(s,input,partial){
+async function fillVehicle(s,input,partial,preparing){
     const page=s.page;
     for(const [field,label] of [['vehicle_make','Make'],['vehicle_year','Year'],['vehicle_model','Model'],['vehicle_type','Vehicle Type']]){
       if(s.applied[field]===input[field]&&input[field])continue;
@@ -116,29 +127,41 @@ async function fillVehicle(s,input,partial){
       if(!input[field]) {await close(s);return fail('vehicle_details_required',`Please provide ${label}.`,{missing_field:field});}
       const completion=[true,'true'].includes(input.completion_fallbacks);
       if(field!=='vehicle_make')await s.waitForReads();
-      let result=await choose(page.getByLabel(label,{exact:true}),input[field],completion);
-      if(result&&completion&&field==='vehicle_year'){
+      const control=page.getByLabel(label,{exact:true});
+      let result=await chooseReady(control,input[field],preparing);
+      if(result?.empty&&preparing){
+        // Keep the same form for the next intake step or the availability call.
+        s.stage='vehicle_form';
+        return null;
+      }
+      if(result&&!result.empty&&completion&&field==='vehicle_year'){
         const year=nearestYears(input.vehicle_year,result.choices)[0];
         if(year){result=await choose(page.getByLabel(label,{exact:true}),year,true);await s.waitForReads();}
       }
-      if(result&&completion&&field==='vehicle_model'){
+      if(result&&!result.empty&&completion&&field==='vehicle_model'){
         const model=equivalentModel(input.vehicle_model,result.choices);
         if(model)result=await choose(page.getByLabel(label,{exact:true}),model,true);
         else {
-          const years=(await page.getByLabel('Year',{exact:true}).locator('option').allTextContents()).map(x=>x.trim());
+          const years=(await page.getByLabel('Year',{exact:true}).locator('option:enabled').allTextContents()).map(x=>x.trim());
           for(const year of nearestYears(input.vehicle_year,years)){
-            await choose(page.getByLabel('Year',{exact:true}),year,true);await s.waitForReads();
-            const choices=(await page.getByLabel('Model',{exact:true}).locator('option').allTextContents()).map(x=>x.trim());
-            const matched=equivalentModel(input.vehicle_model,choices);
-            if(matched){result=await choose(page.getByLabel('Model',{exact:true}),matched,true);break;}
+            if(await choose(page.getByLabel('Year',{exact:true}),year,true))break;
+            await s.waitForReads();
+            result=await choose(control,input.vehicle_model,true);
+            if(!result)break;
+            if(!result.choices.length){
+              result=await chooseReady(control,input.vehicle_model,preparing);
+              if(!result||result.empty)break;
+            }
+            const matched=equivalentModel(input.vehicle_model,result.choices);
+            if(matched){result=await choose(control,matched,true);break;}
           }
         }
       }
-      if(result&&completion&&field==='vehicle_type'&&[true,'true'].includes(input.fuel_defaulted)){
+      if(result&&!result.empty&&completion&&field==='vehicle_type'&&[true,'true'].includes(input.fuel_defaulted)){
         const choices=result.choices.filter(x=>/^(Gas|Hybrid|Diesel|Electric)$/.test(x));
         if(choices.length===1)result=await choose(page.getByLabel(label,{exact:true}),choices[0],true);
       }
-      if(result){await close(s);return fail('vehicle_choice_required',`The supplied ${label} is not listed for this vehicle selection.`,{missing_field:field,choices:result.choices,adapter_question:`I have ${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}. The online scheduler does not list that ${label.toLowerCase()} for this selection. Would you like me to connect you with Service to arrange the appointment?`});}
+      if(result){await close(s);return fail('vehicle_choice_required','I couldn’t load the vehicle details.',{missing_field:field,choices:result.choices,adapter_question:'I’m having trouble pulling up your vehicle. Would you like me to connect you with Service?'});}
       s.applied[field]=input[field];
       s.stage='vehicle_form';
     }
@@ -235,10 +258,12 @@ async function selectDate(p,iso,waitForReads) {
   const [year,month,day]=iso.split('-').map(Number);
   const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
   const yrs=p.getByRole('combobox',{name:'Year',exact:true});
-  const choice=await choose(yrs,String(year));
-  if(choice) return fail('date_out_of_horizon','The requested year is outside the scheduler calendar.');
+  const choice=await chooseReady(yrs,String(year));
+  if(choice?.empty)return fail('calendar_unverified','I couldn’t load the available dates.');
+  if(choice) return fail('date_out_of_horizon','I can’t see openings that far ahead.');
   // Changing the year can reset the month; set month afterwards.
-  await p.getByRole('combobox',{name:'Month',exact:true}).selectOption({label:months[month-1]});
+  const monthChoice=await chooseReady(p.getByRole('combobox',{name:'Month',exact:true}),months[month-1]);
+  if(monthChoice)return fail('calendar_unverified','I couldn’t load the available dates.');
   await waitForReads();
   // Ford uses react-date-range: passive cells belong to an adjacent month.
   const dayButton=p.getByRole('button',exact(String(day))).and(p.locator('button.rdrDay:not(.rdrDayPassive)'));
@@ -301,7 +326,7 @@ export async function operate(operation,input) {
     if(!s){s=await newSession(input);if(s.success===false)return s;sessions.set(key,s);}
     s.busy=true;s.touched=Date.now();
     if(s.stage==='vehicle_form'){
-      const error=await fillVehicle(s,input,operation==='prepare'&&input.early_form===true);
+      const error=await fillVehicle(s,input,operation==='prepare'&&input.early_form===true,operation==='prepare');
       if(error){sessions.delete(key);return error;}
       if(s.stage==='vehicle_form')return {success:true,status:'vehicle_form_ready'};
     }
@@ -333,7 +358,7 @@ export async function operate(operation,input) {
     s.slots=matchingSlots([...new Set(slots)],input);s.date=date;
     if(s.slots.length||!earliest)break;
     }
-    if(!searched.length)return fail('date_out_of_horizon','The requested dates are outside the online scheduler calendar.');
+    if(!searched.length)return fail('date_out_of_horizon','I can’t see openings that far ahead.');
     date=s.date;
     // The resolved date becomes authoritative for readback and the final booking request.
     // Match the state returned to Bland. Service preparation may have resolved
