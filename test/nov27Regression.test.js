@@ -18,9 +18,9 @@ test('partial address retains local part when caller supplies domain next turn',
  const b=await recoverEmail({...base,call_id:'nov27-fragment',utterance:'gmail dot com.'},{});
  assert.equal(b.customer_email,'bilma92@gmail.com');assert.equal(b.email_helper_status,'accepted');
 });
-test('email refusal offers existing service assistance without repeated verification',async()=>{
+test('email refusal uses a scheduler alias without repeated verification',async()=>{
  for(const utterance of ["I don't have an email.","I just don't want to provide anything.",'Skip the email.']){
-  const r=await recoverEmail({...base,call_id:'decline-'+utterance,utterance},{});assert.equal(r.email_helper_status,'required_unavailable');assert.equal(r.customer_email,'none');
+  const r=await recoverEmail({...base,call_id:'decline-'+utterance,utterance},{});assert.equal(r.email_helper_status,'accepted');assert.match(r.customer_email,/@noemail\.alphalabs\.cloud$/);assert.equal(r.email_question,'');
  }
 });
 test('pickup, delivery and valet route to Service before customer collection',()=>{

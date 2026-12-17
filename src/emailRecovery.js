@@ -1,3 +1,8 @@
+import {createHash} from 'node:crypto';
+// Per-call scheduler-only alias. No customer identifier, mailbox, or messaging consent.
+export const isFiller=email=>/^declined-[0-9a-f]{16}@noemail\.alphalabs\.cloud$/i.test(email||'');
+export const fillerFor=id=>'declined-'+createHash('sha256').update(String(id)).digest('hex').slice(0,16)+'@noemail.alphalabs.cloud';
+const explicitSkip=value=>/^(?:(?:oh|um|uh|well|sorry)[, ]+)?(?:none(?: at all)?|not applicable|n[. /-]?a|no(?:pe)?(?: thanks| thank you)?|skip(?: it| that)?|pass|i (?:do not|don't|dont) have one|i(?:'d| would)? (?:prefer|rather) not(?: to)?(?: (?:give|provide|share) (?:it|that|one|my email))?|(?:just )?(?:use )?(?:my )?(?:phone|text) only)[.!, ]*$/i.test(String(value||'').trim().replace(/’/g,"'"));
 export const validEmail=x=>typeof x==='string'&&x.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(x);
 export const spokenEmail=x=>String(x).split('').map(c=>({'@':' at ','.':' dot ','-':' dash ','_':' underscore ','+':' plus '}[c]||c+' ')).join('').replace(/\s+/g,' ').trim();
 const attempts=new Map();
@@ -32,6 +37,10 @@ export async function recoverEmail(body,env=process.env,fetcher=fetch){
  const result=(email,used=false,question='What is the missing part of the email address?')=>{if(streamlined&&email){const k=String(body.call_id||'');const prior=attempts.get(k);if(prior){prior.n=0;prior.turns=0;[prior.local,prior.domain]=email.split('@');}}return ({success:true,email_confirmed:streamlined&&!!email,email_accepted:streamlined&&!!email,email_declined:false,customer_email:email||previous||'none',email_helper_status:email?(streamlined?'accepted':'candidate'):'clarify',email_candidate:email||'none',email_spoken:email&&!streamlined?spokenEmail(email):'none',email_question:email?(streamlined?'':`I heard ${spokenEmail(email)}. Is that exactly right?`):question,email_resume_node:streamlined&&!['cancel','reschedule'].includes(body.existing_action)?'policy_hook':resume,email_model_used:used});};
  const required=Number(body.contact_contract_version)>=2&&!['cancel','reschedule'].includes(body.existing_action);
  const unavailable=(!utterance.trim()&&([true,'true'].includes(body.previous_declined)||body.email_intake_route==='account_support'))||/\b(?:leave (?:it|the email|that|email) (?:out|blank)|skip (?:it|email|the email)|no email|(?:don.t|do not) (?:have|want(?: to (?:give|provide|share))?|use|need) (?:an? |my |the )?email|(?:can.t|cannot|unable to) (?:give|provide|share) (?:an? |my |the )?email|without (?:an? |my |the )?email)\b/i.test(utterance);
+ if(streamlined&&body.call_id&&(unavailable||explicitSkip(utterance)||/\b(?:don.t|do not) want to (?:give|provide|share) (?:anything|it)|\b(?:skip|leave out) (?:this|that)\b|\b(?:rather not|prefer not to|decline to) (?:share|provide|give)\b/i.test(utterance))){
+  attempts.delete(String(body.call_id));
+  return result(fillerFor(body.call_id));
+ }
  if(required&&(unavailable||streamlined&&/\b(?:don.t|do not) want to (?:give|provide|share) (?:anything|it)|\b(?:skip|leave out) (?:this|that)\b/i.test(utterance)))return {...result(null,false,streamlined?'The online scheduler needs an email address. Would you like me to connect you with Service for help?':'The scheduler requires an email address to book your appointment. What email address can we use?'),customer_email:'none',email_required_explained:true,email_resume_node:'policy_hook',email_helper_status:streamlined||[true,'true'].includes(body.email_required_explained)?'required_unavailable':'clarify'};
  if(!utterance.trim())return result(null);
  // Literal, standalone email is unambiguous; do not run a model on ordinary input.

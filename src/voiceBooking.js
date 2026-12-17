@@ -2,7 +2,7 @@ import {timeSpeech} from './slots.js';
 import {serviceSummaryFor} from './serviceSummary.js';
 import {isValet,normalizeAddress} from './valet.js';
 import {accountTypeFor} from './accountType.js';
-import {validEmail} from './emailRecovery.js';
+import {validEmail,isFiller} from './emailRecovery.js';
 import {inputFingerprint} from './policy.js';
 import {voiceBookingAllowed,bookingStore,publicRecord,phoneDigits} from './bookingStore.js';
 import {prepareTestReview,commitTestBooking,inspectTestBooking} from './testBooking.js';
@@ -39,7 +39,13 @@ export function reviewMatches(input,selectedServices,screen){
  if(isValet(input)&&(!/pickup|pick.up/.test(plain)||!normalizeAddress(plain).includes(normalizeAddress(input.pickup_address))))return false;
  return true;
 }
+export function bookingContact(input){
+ if(!isFiller(input.customer_email))return input;
+ const text=['Both','Text'].includes(input.confirmation_method)&&[true,'true'].includes(input.sms_consent);
+ return {...input,confirmation_method:text?'Text':'Phone',sms_consent:text};
+}
 export async function bookVoiceTest(s,input){
+ input=bookingContact(input);
  if(![true,'true'].includes(input.readback_confirmed))return {success:false,status:'readback_required'};
  if(Number(input.contact_contract_version)>=2&&(!validEmail(input.customer_email)||![true,'true'].includes(input.email_confirmed)||[true,'true'].includes(input.email_declined)))return {success:false,status:'email_required',email_confirmed:false};
  if(!voiceBookingAllowed(input))return {success:false,status:'contact_required'};

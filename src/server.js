@@ -32,7 +32,9 @@ const server=http.createServer(async(req,res)=>{
   if(req.method!=='POST'||(!paths[req.url]&&!['/speech/open','/speech/recover','/speech/close','/speech/check-email','/speech/test','/knowledge/search','/valet/review','/appointment-change/request','/profile/lookup','/policy','/conversation/help','/appointments/lookup','/appointments/link','/receipts/gmail','/appointments/reconcile-cancel','/appointments/receipt','/cancel/review','/cancel','/cancel/state'].includes(req.url)))return send(404,{success:false,status:'not_found'});
   let raw='';try{
     for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>(req.url==='/speech/test'&&process.env.AUDIO_TEST_ENABLED==='true'?2000000:32768)){send(413,{success:false,status:'too_large'});return;}}
-    const input=scrub(JSON.parse(raw));if(!input||Array.isArray(input)||typeof input!=='object')return send(400,{success:false,status:'invalid_body'});
+    const parsed=JSON.parse(raw),input=scrub(parsed);if(!input||Array.isArray(input)||typeof input!=='object')return send(400,{success:false,status:'invalid_body'});
+    // Preserve a literal "none" in an email answer, not unresolved variables elsewhere.
+    if(req.url==='/conversation/help'&&input.scope==='email'&&parsed.last_user_message==='none')input.last_user_message='none';
     input.transport_option=normalizeTransport(input.transport_option);
     Object.assign(input,completionDefaults(input));
     if(req.url==='/policy')Object.assign(input,appointmentPreferences(input));
