@@ -4,7 +4,7 @@ import {isValet,normalizeAddress} from './valet.js';
 import {accountTypeFor} from './accountType.js';
 import {validEmail} from './emailRecovery.js';
 import {inputFingerprint} from './policy.js';
-import {allowedTestCaller,bookingStore,publicRecord,phoneDigits} from './bookingStore.js';
+import {voiceBookingAllowed,bookingStore,publicRecord,phoneDigits} from './bookingStore.js';
 import {prepareTestReview,commitTestBooking,inspectTestBooking} from './testBooking.js';
 function spokenDate(i){const date=new Date(i.preferred_date+'T12:00:00Z'),day=date.getUTCDate(),suffix=day>=11&&day<=13?'th':({1:'st',2:'nd',3:'rd'}[day%10]||'th');return date.toLocaleDateString('en-US',{month:'long',timeZone:'UTC'})+' '+day+suffix;}
 export function bookingSpeech(i,id){if(!/^\d{6,20}$/.test(String(id)))throw Error('invalid_booking_id');if(Number(i.scheduling_contract_version)>=1)return `Your appointment at Pierre Ford and Lincoln of Lynnwood is booked for ${serviceSummaryFor(i)} on ${spokenDate(i)} at ${timeSpeech(i.preferred_time)}. Is there anything else I can help you with?`;return `Your appointment at Pierre Ford and Lincoln of Lynnwood is confirmed for ${i.service_concern} for your ${i.vehicle_year} ${i.vehicle_make} ${i.vehicle_model}, on ${spokenDate(i)} at ${timeSpeech(i.preferred_time)} Pacific. Your reservation number is ${id}. Is there anything else I can help you with?`;}
@@ -40,9 +40,9 @@ export function reviewMatches(input,selectedServices,screen){
  return true;
 }
 export async function bookVoiceTest(s,input){
- if(!allowedTestCaller(input))return {success:false,status:'write_disabled'};
  if(![true,'true'].includes(input.readback_confirmed))return {success:false,status:'readback_required'};
  if(Number(input.contact_contract_version)>=2&&(!validEmail(input.customer_email)||![true,'true'].includes(input.email_confirmed)||[true,'true'].includes(input.email_declined)))return {success:false,status:'email_required',email_confirmed:false};
+ if(!voiceBookingAllowed(input))return {success:false,status:'contact_required'};
  if((accountTypeFor(input)==='business'?!String(input.business_name||'').trim():!/^\S+\s+\S/.test(input.customer_name||''))||!['Text','Email','Both','Phone'].includes(input.confirmation_method))return {success:false,status:'contact_required'};
  if(['Text','Both'].includes(input.confirmation_method)&&![true,'true'].includes(input.sms_consent))return {success:false,status:'communications_consent_required'};
  if(['Email','Both'].includes(input.confirmation_method)&&!/^\S+@\S+\.\S+$/.test(input.customer_email||''))return {success:false,status:'email_required'};

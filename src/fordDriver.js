@@ -8,7 +8,7 @@ import {resolveServices} from './serviceRecovery.js';
 import {hasServiceConcern} from './serviceMatch.js';
 import {diagnosisLabel,manualConcernAvailable,selectManualConcern} from './manualConcern.js';
 import {conversationEnded} from './sessionLifecycle.js';
-import {allowedTestCaller,bookingStore} from './bookingStore.js';
+import {allowedTestCaller,bookingStore,voiceBookingAllowed} from './bookingStore.js';
 import {bookVoiceTest} from './voiceBooking.js';
 import {dealer, policyDecision, inputFingerprint, isServiceDate} from './policy.js';
 import {watchReadRequests} from './readiness.js';
@@ -256,7 +256,8 @@ export async function operate(operation,input) {
     return {success:true,status:'session_closed'};
   }
   const testOperation=['book','review','inspect'].includes(operation);
-  if(testOperation&&!isAuthorizedTestBooking(input)&&!allowedTestCaller(input))return fail('write_disabled','General booking is disabled. This operation requires the exact, unexpired, user-approved test fixture.');
+  const voiceBooking=operation==='book'&&voiceBookingAllowed(input);
+  if(testOperation&&!voiceBooking&&!isAuthorizedTestBooking(input)&&!(operation!=='book'&&allowedTestCaller(input)))return fail('write_disabled','A callback number and booking session are required.');
   // Preparing only loads the vehicle service menu; valet address validation belongs to availability/review.
   const decision=policyDecision(operation==='prepare'&&input.transport_option==='pickup'?{...input,transport_option:'dropoff'}:input);
   if(decision.action!=='schedule') return fail('policy_'+decision.action,decision.reason,{policy:decision});
@@ -265,14 +266,14 @@ export async function operate(operation,input) {
   active.add(key);
   try {
     if(testOperation){
-      if(operation==='book'&&allowedTestCaller(input)){
+      if(voiceBooking){
         const prior=bookingStore().byCall(input.call_id);
         if(prior||s&&!s.page.isClosed()){if(s){s.busy=true;s.touched=Date.now();}return await bookVoiceTest(s,input);}
       }
       if(!s||s.page.isClosed())return fail('scheduler_session_closed','The scheduler session has closed before submission; no appointment was submitted.');
       s.busy=true;s.touched=Date.now();
       if(operation==='inspect'){const view=await inspectTestBooking(s,{screenshot:input.include_screenshot===true});if(input.include_receipts===true&&allowedTestCaller(input)){view.response_receipts=s.receipts||[];view.submission_request=s.submissionRequest||null;}return view;}
-      if(operation==='book')return await commitTestBooking(s,input);
+      if(operation==='book'&&isAuthorizedTestBooking(input))return await commitTestBooking(s,input);
       return await prepareTestReview(s,input);
     }
     if(s&&s.vehicleFingerprint===vehicleFingerprint(input)&&(s.stage==='services'||s.stage==='service_location'&&s.serviceFingerprint===serviceFingerprint(input)))s.fingerprint=calendarFingerprint(input);

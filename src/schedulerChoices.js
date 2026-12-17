@@ -9,6 +9,10 @@ export function equivalentModel(requested,options){
  const exact=options.filter(x=>normalized(x)===normalized(requested));
  if(exact.length===1)return exact[0];
  const base=normalized(requested).replace(/ford|lincoln/g,'');
+ if(/^navigator(?:long|l|reserve(?:long|l)|longreserve|lreserve|longwheelbase|lwb)$/.test(base)){
+  const candidates=options.filter(x=>normalized(x).replace(/^lincoln/,'')==='navigator');
+  if(candidates.length===1)return candidates[0];
+ }
  const family=options.filter(x=>normalized(x).replace(/ford|lincoln/g,'')===base);
  return family.length===1?family[0]:null;
 }
