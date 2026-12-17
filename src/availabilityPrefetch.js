@@ -74,6 +74,10 @@ export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacit
     readbackFields({...input,preferred_time:result.preferred_time||input.preferred_time},result.preferred_date):{}),
     prefetch_used:prior===job,prefetch_wait_ms:now()-t,prefetch_total_ms:job.finished-job.started};
   },
+  clearVehicleQuestion(id){
+   const job=jobs.get(id);
+   if(job?.result?.status==='vehicle_clarification_required')jobs.delete(id);
+  },
   async close(id){const job=jobs.get(id);if(job)await job.promise;jobs.delete(id);},
   size(){prune();return jobs.size;}
  };

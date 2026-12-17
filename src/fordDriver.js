@@ -13,7 +13,8 @@ import {bookVoiceTest} from './voiceBooking.js';
 import {dealer, policyDecision, inputFingerprint, isServiceDate} from './policy.js';
 import {watchReadRequests} from './readiness.js';
 import {parseTimeLabel} from './slots.js';
-import {nearestYears,equivalentModel,selectionNote,appointmentNotes,readbackFields} from './schedulerChoices.js';
+import {menuMatch,clarifyVehicle,correctedVehicle,vehicleKey} from './vehicleMatch.js';
+import {selectionNote,appointmentNotes,readbackFields} from './schedulerChoices.js';
 import {isAuthorizedTestBooking,prepareTestReview,inspectTestBooking,commitTestBooking} from './testBooking.js';
 
 // Observed GuestXP controls, November 5, 2026. Never execute caller-provided selectors or URLs.
@@ -118,48 +119,74 @@ export function canResumeForm(s,input){
   return s.stage==='vehicle_form'&&s.accountType===accountTypeFor(input)&&
     Object.entries(s.applied).every(([field,value])=>value===input[field]);
 }
+const controls=[['vehicle_make','Make'],['vehicle_year','Year'],['vehicle_model','Model'],['vehicle_type','Vehicle Type']];
+function issueStep(issue){
+  issue.asked=true;
+  return {status:'vehicle_clarification_required',next_step:'contact_name',step_question:issue.question,intake_field:'vehicle_correction'};
+}
+export function vehicleIntake(i){
+  const s=sessions.get(i.call_id);
+  if(!s||s.accountType!==accountTypeFor(i))return;
+  const issue=s.issue;
+  if(!issue)return;
+  if(issue.asked&&i.intake_field==='vehicle_correction'){
+    Object.assign(i,correctedVehicle(issue,i));
+    s.issue=null;
+    // Do not reuse a failed background attempt after a correction.
+    if(!s.busy)preparations.delete(i.call_id);
+    i.intake_field='vehicle_identity';
+    return;
+  }
+  if(!issue.asked&&issue.key===vehicleKey(i)&&i.upfront_intake)return issueStep(issue);
+}
 async function fillVehicle(s,input,partial,preparing){
     const page=s.page;
-    for(const [field,label] of [['vehicle_make','Make'],['vehicle_year','Year'],['vehicle_model','Model'],['vehicle_type','Vehicle Type']]){
+    const identity=vehicleKey(input);
+    if(s.issue?.key===identity)return preparing?null:issueStep(s.issue);
+    s.issue=null;
+    for(const [index,[field,label]] of controls.entries()){
       if(s.applied[field]===input[field]&&input[field])continue;
+      for(const [child] of controls.slice(index))delete s.applied[child];
       if(!input[field]&&partial)return null;
       s.stage=field;
       if(!input[field]) {await close(s);return fail('vehicle_details_required',`Please provide ${label}.`,{missing_field:field});}
       const completion=[true,'true'].includes(input.completion_fallbacks);
       if(field!=='vehicle_make')await s.waitForReads();
       const control=page.getByLabel(label,{exact:true});
-      let result=await chooseReady(control,input[field],preparing);
-      if(result?.empty&&preparing){
-        // Keep the same form for the next intake step or the availability call.
+      let result=await choose(control,input[field],true);
+      if(result&&completion){
+        const match=menuMatch(field,input,result.choices);
+        if(match)result=await choose(control,match,true);
+      }
+      if(result&&completion&&partial&&!input.vehicle_type&&result.choices.some(x=>x&&!/^(select|choose|loading|make$|model$|year$)/i.test(x))){
         s.stage='vehicle_form';
         return null;
       }
-      if(result&&!result.empty&&completion&&field==='vehicle_year'){
-        const year=nearestYears(input.vehicle_year,result.choices)[0];
-        if(year){result=await choose(page.getByLabel(label,{exact:true}),year,true);await s.waitForReads();}
+      if(result)result=await chooseReady(control,input[field],preparing);
+      if(result?.empty&&preparing){
+        s.stage='vehicle_form';
+        return null;
       }
-      if(result&&!result.empty&&completion&&field==='vehicle_model'){
-        const model=equivalentModel(input.vehicle_model,result.choices);
-        if(model)result=await choose(page.getByLabel(label,{exact:true}),model,true);
-        else {
-          const years=(await page.getByLabel('Year',{exact:true}).locator('option:enabled').allTextContents()).map(x=>x.trim());
-          for(const year of nearestYears(input.vehicle_year,years)){
-            if(await choose(page.getByLabel('Year',{exact:true}),year,true))break;
-            await s.waitForReads();
-            result=await choose(control,input.vehicle_model,true);
-            if(!result)break;
-            if(!result.choices.length){
-              result=await chooseReady(control,input.vehicle_model,preparing);
-              if(!result||result.empty)break;
-            }
-            const matched=equivalentModel(input.vehicle_model,result.choices);
-            if(matched){result=await choose(control,matched,true);break;}
-          }
+      if(result&&!result.empty&&completion){
+        let match=menuMatch(field,input,result.choices);
+        if(!match&&field==='vehicle_type'&&[true,'true'].includes(input.fuel_defaulted)){
+          const fuels=result.choices.filter(x=>/^(Gas|Hybrid|Diesel|Electric)$/.test(x));
+          if(fuels.length===1)match=fuels[0];
         }
-      }
-      if(result&&!result.empty&&completion&&field==='vehicle_type'&&[true,'true'].includes(input.fuel_defaulted)){
-        const choices=result.choices.filter(x=>/^(Gas|Hybrid|Diesel|Electric)$/.test(x));
-        if(choices.length===1)result=await choose(page.getByLabel(label,{exact:true}),choices[0],true);
+        if(match)result=await choose(control,match,true);
+        else {
+          s.stage='vehicle_form';
+          // Wait for the powertrain clue. Do not guess another model year.
+          if(partial&&(!input.vehicle_model||!input.vehicle_type))return null;
+          s.askedFields??=new Set();
+          if(!s.askedFields.has(field)&&s.askedFields.size<2){
+            const issue=await clarifyVehicle(field,input,result.choices);
+            s.askedFields.add(field);
+            s.issue={...issue,key:identity};
+            return preparing?null:issueStep(s.issue);
+          }
+          if(preparing)return null;
+        }
       }
       if(result){await close(s);return fail('vehicle_choice_required','I couldn’t load the vehicle details.',{missing_field:field,choices:result.choices,adapter_question:'I’m having trouble pulling up your vehicle. Would you like me to connect you with Service?'});}
       s.applied[field]=input[field];
@@ -319,7 +346,7 @@ export async function operate(operation,input) {
       if(operation==='book'&&isAuthorizedTestBooking(input))return await commitTestBooking(s,input);
       return await prepareTestReview(s,input);
     }
-    if(s&&canResumeForm(s,input))s.fingerprint=calendarFingerprint(input);
+    if(s&&s.stage==='vehicle_form'&&s.accountType===accountTypeFor(input))s.fingerprint=calendarFingerprint(input);
     if(s&&s.vehicleFingerprint===vehicleFingerprint(input)&&(s.stage==='services'||s.stage==='service_location'&&s.serviceFingerprint===serviceFingerprint(input)))s.fingerprint=calendarFingerprint(input);
     if(s&&(s.fingerprint!==calendarFingerprint(input)||Date.now()-s.touched>idleMs||s.page.isClosed())) {sessions.delete(key);await close(s);s=null;}
     const calendarReused=!!s&&s.stage==='calendar';
@@ -327,7 +354,7 @@ export async function operate(operation,input) {
     s.busy=true;s.touched=Date.now();
     if(s.stage==='vehicle_form'){
       const error=await fillVehicle(s,input,operation==='prepare'&&input.early_form===true,operation==='prepare');
-      if(error){sessions.delete(key);return error;}
+      if(error){if(error.status!=='vehicle_clarification_required')sessions.delete(key);return error;}
       if(s.stage==='vehicle_form')return {success:true,status:'vehicle_form_ready'};
     }
     if(operation==='prepare'){
