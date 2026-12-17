@@ -12,7 +12,7 @@ function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
 // Voice pathway sends exact scheduler labels separated by |; retain array support.
 function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return x;}
-function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require three business days; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
+function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require at least 72 hours; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
 app.post('/availability',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
  const reply=(body,status=200)=>res.status(status).json({pending:false,search_id:null,...body});
@@ -22,7 +22,7 @@ app.post('/availability',authorize,async(req,res)=>{
  const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || (x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage))) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return reply({success:false,error:'invalid_request'});
  const p=schedulingPolicy(x);if(x.from_date<p.min_date)x.from_date=p.min_date;
- try {const cached=availabilityCache.get(x);if(cached)return reply(cached);const search=async()=>{const result=await runAvailability(x,endpoint);availabilityCache.put(x,result);return {...result,slots:optionsAcrossDays(result.slots||[]),has_slots:result.success===true && Array.isArray(result.slots) && result.slots.length>0};};reply(x.allow_pending===true?await pendingSearches.start(x.call_id,search):await search());} catch(e) {console.error('availability failed', /^scheduler_stage_[a-z_]+$/.test(e.message) ? e.message : 'unknown'); reply({success:false,error:'scheduler_unavailable'});}
+ try {const cached=availabilityCache.get(x);if(cached){cached.slots=cached.slots.filter(s=>allowedServiceSlot(s,p));if(cached.slots.length)return reply(cached);}const search=async()=>{const result=await runAvailability(x,endpoint);availabilityCache.put(x,result);return {...result,slots:optionsAcrossDays(result.slots||[]),has_slots:result.success===true && Array.isArray(result.slots) && result.slots.length>0};};reply(x.allow_pending===true?await pendingSearches.start(x.call_id,search):await search());} catch(e) {console.error('availability failed', /^scheduler_stage_[a-z_]+$/.test(e.message) ? e.message : 'unknown'); reply({success:false,error:'scheduler_unavailable'});}
 });
 app.post('/prepare-service',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
@@ -97,5 +97,6 @@ if(process.env.RUN_DEPENDENCY_AUDIT==='true') {
  child.on('exit',()=>{try{const a=JSON.parse(output);const issues=Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,fixAvailable:x.fixAvailable,via:(x.via||[]).filter(v=>typeof v==='object').map(v=>({name:v.name,range:v.range}))}));console.log('DEPENDENCY_AUDIT',JSON.stringify({counts:a.metadata?.vulnerabilities,issues}));}catch(_){console.error('DEPENDENCY_AUDIT_FAILED');}});
  child.on('error',()=>console.error('DEPENDENCY_AUDIT_FAILED'));
 }
+
 
 
