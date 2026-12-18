@@ -2,7 +2,7 @@ services:
   - type: web
     runtime: node
     name: subaru-fort-myers-rpa-staging
-    plan: free
+    plan: 0.5c-512mb
     region: ohio
     rootDir: subaru-rpa
     buildCommand: npm ci
