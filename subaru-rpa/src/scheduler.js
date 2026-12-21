@@ -41,6 +41,24 @@ const preparedSessions = new Map();
 const availabilitySessions = new Map();
 const searchKey = x => JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,x.vehicle_mileage??'', [...x.services].sort(),x.service_notes||'',x.general_service_notes??null,x.parts_arrived??null,x.transport]);
 async function closeSession(s) {clearTimeout(s.timer);await s.context.close().catch(()=>{});await s.browser.close().catch(()=>{});}
+// Portal reference only. The server-issued preparation UUID has been consumed
+// before submission. Never expose it as an appointment on a preview or failure.
+export function confirmedFields(result, sessionId) {
+  if(result?.success!==true || result.status!=='booked') return {};
+  const id=sessionId || randomUUID();
+  const fields={appointment_id:'rpa-submission:'+id};
+  const {date,time}=result.appointment;
+  const match=/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(time);
+  if(match){
+    const hour=Number(match[1])%12+(match[3].toUpperCase()==='PM'?12:0);
+    // Fort Myers service hours are after the DST transition on either change date.
+    const zone=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeZoneName:'longOffset'})
+      .formatToParts(new Date(date+'T16:00:00Z')).find(p=>p.type==='timeZoneName')?.value;
+    if(/^GMT-0[45]:00$/.test(zone)) fields.appointment_datetime=date+'T'+String(hour).padStart(2,'0')+':'+match[2]+':00'+zone.slice(3);
+  }
+  return fields;
+}
+
 async function submitPrepared(s, input) {
  const {page, chosen, dateLabel}=s;
  let attempted=false;
@@ -61,7 +79,10 @@ async function submitPrepared(s, input) {
           const checks=await page.evaluate(inspectConfirmation,{expected,report:true});
           const verified=Object.values(checks).every(Boolean);
           console.log('CONFIRMATION_CHECK',JSON.stringify(checks));
-          if(verified) return {success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
+          if(verified) {
+            const result={success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
+            return {...result,...confirmedFields(result,input.prepared_session_id)};
+          }
           return {success:false,status:'outcome_unknown',message:'Submission attempted; confirmation details could not be verified. Do not retry automatically.'};
 
  } catch(e) {return {success:false,status:attempted?'outcome_unknown':'not_submitted',message:attempted?'Submission attempted; confirmation unverified. Do not retry.':'Prepared session is unavailable; review again before booking.'};}
