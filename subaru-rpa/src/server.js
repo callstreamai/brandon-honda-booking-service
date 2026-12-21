@@ -9,7 +9,8 @@ const app=express(); app.use(express.json({limit:'24kb'}));
 const secret=process.env.WEBHOOK_SECRET; const token=process.env.BROWSERLESS_API_KEY; const region=process.env.BROWSERLESS_REGION || 'production-sfo.browserless.io'; const endpoint=token ? `wss://${region}/chromium?token=${encodeURIComponent(token)}&timeout=360000&blockAds=true` : null;
 if(!secret || !endpoint) throw Error('WEBHOOK_SECRET and BROWSERLESS_API_KEY are required');
 function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'');const b=Buffer.from('Bearer '+secret);if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({success:false,error:'unauthorized'});next();}
-app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:'safe'}));
+const liveBookingEnabled=()=>process.env.ENABLE_LIVE_BOOKING==='true';
+app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:liveBookingEnabled()?'live':'safe'}));
 // Voice pathway sends exact scheduler labels separated by |; retain array support.
 function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return x;}
 function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require at least 72 hours excluding weekends; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
@@ -37,15 +38,13 @@ app.post('/customer/lookup',authorize,async(req,res)=>{
  if(typeof name!=='string'||!name.trim()||name.length>120||typeof phone!=='string'||!/^[0-9]{10}$/.test(phone)) return res.status(400).json({success:false,error:'invalid_request'});
  try {res.json(await lookupCustomer({name:name.trim(),phone},endpoint));} catch (_) {console.error('lookup failed');res.status(502).json({success:false,status:'lookup_unavailable'});}
 });
-// Submission deliberately disabled until the portal's definitive success and
-// uncertain-write reconciliation can be observed and verified.
 app.post('/book-service',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
  const policyMessage=policyError(x,true);if(policyMessage)return res.status(400).json({success:false,status:'not_submitted',message:policyMessage});
  if(!validReservationName(x.contact?.first_name)||!validReservationName(x.contact?.last_name)) return res.status(400).json({success:false,status:'name_required',error:'missing_reservation_name'});
  const gate=assessBookingRequest(x,secret);
  if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason});
- if(process.env.ENABLE_LIVE_BOOKING!=='true')return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});
+ if(!liveBookingEnabled())return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});
  try {const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true,submit:true},endpoint);return res.status(result.success===true?200:result.status==='outcome_unknown'?202:409).json(result);}
  catch(_){console.error('booking preparation failed before submission');return res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
