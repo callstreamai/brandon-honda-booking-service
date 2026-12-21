@@ -2,6 +2,32 @@ import { chromium } from 'playwright-core';
 import {randomUUID} from 'node:crypto';
 import {bookingFingerprint, schedulingPolicy, allowedServiceSlot, inspectConfirmation} from './bookingGate.js';
 
+// Only fall back across a trim boundary, never to a different model or a sibling trim.
+export function modelCandidates(input) {
+  const model=input.vehicle_model.trim().replace(/\s+/g,' ').toLowerCase();
+  const subaru=input.vehicle_make.trim().toLowerCase()==='subaru';
+  const legacy=subaru && +input.vehicle_year>=2002 && +input.vehicle_year<=2014;
+  const result=[model];
+  if(legacy && /^wrx(?: sti)?$/.test(model)) result.push('impreza '+model);
+  const parts=model.split(' ');
+  const trims=/^(?:sport|premium|limited|touring|wilderness|onyx|edition|base|standard|select|platinum|luxury|deluxe|elite|trail|signature|ultimate|special|automatic|manual|awd|fwd|4wd|xt|xs|rs|l|s|se|sel|sl|le|xle|xse|lx|ex|ex-l|lt|ltz|sv|sr|sr5|trd|gt|st|t|[1-9]\.\d(?:i|l|x|xt|t|r)?)$/;
+  while(parts.length>1 && trims.test(parts.at(-1))) {
+    parts.pop();
+    const base=parts.join(' ');
+    result.push(base);
+    if(legacy && base==='wrx') result.push('impreza wrx');
+  }
+  return result;
+}
+
+export function matchVehicleModel(input, options) {
+  for(const candidate of modelCandidates(input)){
+    const match=options.find(label=>label.trim().replace(/\s+/g,' ').toLowerCase()===candidate);
+    if(match) return match;
+  }
+  return null;
+}
+
 // Mileage checkups have no catalog checkbox. Preserve the caller's
 // interval when voice extraction leaves General Service empty.
 export function generalServiceNote(input) {
@@ -89,18 +115,17 @@ export async function runAvailability(input, wsEndpoint) {
     await waitVehicleOptions();
     stage='vehicle_model';
 
-    // Before the standalone WRX model, this exact vehicle is catalogued as Impreza WRX.
-    const alias=input.vehicle_make.toLowerCase()==='subaru' && Number(input.vehicle_year)<=2014 && Number(input.vehicle_year)>=2002 && /^wrx$/i.test(input.vehicle_model) ? 'Impreza WRX' : null;
+    const candidates=modelCandidates(input);
     // Previous model options can remain visible during the portal's debounce.
-    await page.waitForFunction(([year,make,model,alias])=>{
+    await page.waitForFunction(([year,make,candidates])=>{
       const field=k=>document.querySelector('#newVehicle'+k);
       const selected=k=>field(k)?.selectedOptions[0]?.textContent.trim();
       return selected('Year')===year && selected('Make')===make && !field('Model').disabled &&
-        [...field('Model').options].some(o=>o.textContent===model || (alias && o.textContent===alias));
-    },[String(input.vehicle_year),input.vehicle_make,input.vehicle_model,alias],{timeout:15000});
+        [...field('Model').options].some(o=>candidates.includes(o.textContent.trim().replace(/\s+/g,' ').toLowerCase()));
+    },[String(input.vehicle_year),input.vehicle_make,candidates],{timeout:15000});
     await waitVehicleOptions();
     const modelOptions=await page.locator('#newVehicleModel option').allTextContents();
-    selectedVehicleModel=modelOptions.includes(input.vehicle_model)?input.vehicle_model:alias && modelOptions.includes(alias)?alias:null;
+    selectedVehicleModel=matchVehicleModel(input,modelOptions);
     if(!selectedVehicleModel) throw Error('model_not_available');
     await page.locator('#newVehicleModel').selectOption({label:selectedVehicleModel}, {timeout:15000});
     if(input.vehicle_mileage !== null && input.vehicle_mileage !== undefined && input.vehicle_mileage !== '') {
