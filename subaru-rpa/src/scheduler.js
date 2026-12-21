@@ -2,6 +2,15 @@ import { chromium } from 'playwright-core';
 import {randomUUID} from 'node:crypto';
 import {bookingFingerprint, schedulingPolicy, allowedServiceSlot, inspectConfirmation} from './bookingGate.js';
 
+// Mileage checkups have no catalog checkbox. Preserve the caller's
+// interval when voice extraction leaves General Service empty.
+export function generalServiceNote(input) {
+  const general = input.general_service_notes === undefined ? input.service_notes : input.general_service_notes;
+  if (String(general ?? '').trim() || input.services.length || !/^subaru$/i.test(input.vehicle_make)) return general;
+  const note = String(input.service_notes ?? '').trim();
+  return /\bcheck[\s‐‑–-]*ups?\b/i.test(note) ? note : general;
+}
+
 const preparedSessions = new Map();
 const availabilitySessions = new Map();
 const searchKey = x => JSON.stringify([x.vehicle_year,x.vehicle_make,x.vehicle_model,x.vehicle_mileage??'', [...x.services].sort(),x.service_notes||'',x.general_service_notes??null,x.parts_arrived??null,x.transport]);
@@ -113,7 +122,7 @@ export async function runAvailability(input, wsEndpoint) {
     }
     // A general concern creates a separate MISC work item. Matched work belongs
     // in a selected service's comment, never duplicated in General Service.
-    const general=input.general_service_notes===undefined?input.service_notes:input.general_service_notes;
+    const general=generalServiceNote(input);
     if (input.service_notes && input.services.length && input.general_service_notes!==undefined) {
       // Keep the caller's recall details on Recall even when another service was selected first.
       const target=input.services.includes('Recall')?'Recall':input.services[0];
