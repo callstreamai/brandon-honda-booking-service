@@ -21,7 +21,7 @@ for(const [code,path,verified,status] of [
  }};
  const page={locator:()=>({first:()=>button}),on:(_,cb)=>{respond=cb},
    waitForFunction:()=>code===400&&path==='confirm'?new Promise(()=>{}):Promise.resolve(),
-   evaluate:async()=>({verified})};
+   evaluate:async()=>({confirmed:verified,date:true,time:true,transport:true,vehicle:true,services:true,first:true,last:true})};
  const result=await submitPrepared({page,context:closer,browser:closer,chosen:{date:'2026-12-22',time:'9:30 AM'}},{contact:{},prepared_session_id:'sample'});
  assert.equal(clicks,1);
  assert.equal(closed,2);
