@@ -59,7 +59,20 @@ export function confirmedFields(result, sessionId) {
   return fields;
 }
 
-async function submitPrepared(s, input) {
+// Keep rejection diagnostics limited to known categories. The response can contain PII.
+export function rejectionCategory(text) {
+  const message=String(text||'').slice(0,8192);
+  if(/slot.{0,50}(unavailable|taken|expired)|no longer available|time.{0,30}(not available|past)/i.test(message))return 'availability';
+  if(/duplicate|already (has|exists|scheduled)/i.test(message))return 'existing_appointment';
+  if(/session.{0,20}(invalid|expired)|expired.{0,20}session/i.test(message))return 'session';
+  if(/invalid.{0,25}e-?mail|e-?mail.{0,30}(invalid|required|valid|format)/i.test(message))return 'email';
+  if(/phone.{0,30}(invalid|required|valid|format)|invalid.{0,25}phone/i.test(message))return 'phone';
+  if(/service.{0,30}(invalid|required|select)|select.{0,20}service/i.test(message))return 'services';
+  if(/(mileage|vehicle|vin\b).{0,20}(required|invalid)/i.test(message))return 'vehicle';
+  return 'unclassified';
+}
+
+export async function submitPrepared(s, input) {
  const {page, chosen, dateLabel}=s;
  let attempted=false;
  try {
@@ -70,12 +83,28 @@ async function submitPrepared(s, input) {
           // Once a click is attempted the outcome is unknown until independently verified.
           // Never retry automatically, and never report success based on a click.
           attempted=true;
-          page.on('response', response=>{ try { const req=response.request(); if(req.method()!=='GET') console.log('SUBMISSION_RESPONSE',JSON.stringify({method:req.method(),path:new URL(response.url()).pathname,status:response.status()})); } catch (_) {} });
+          const rejection=new Promise(resolve=>{
+            page.on('response',response=>{
+              const path=new URL(response.url()).pathname;
+              if(response.request().method()!=='POST' || !['/api/appt/confirm','/api/appt/complete/get'].includes(path))return;
+              console.log('SUBMISSION_RESPONSE',JSON.stringify({method:'POST',path,status:response.status()}));
+              if(path==='/api/appt/confirm' && response.status()===400)resolve(response);
+            });
+          });
           await confirm.click({timeout:15000,noWaitAfter:true});
           // The header renders before the async service sidebar. Wait for all
           // matching details, rather than rejecting an incompletely rendered page.
           const expected={dateLabel,time:input.target_time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${s.selectedVehicleModel||input.vehicle_model}`,services:input.services,first:input.contact.first_name,last:input.contact.last_name};
-          await page.waitForFunction(inspectConfirmation,{expected},{timeout:15000}).catch(()=>{});
+          const failed=await Promise.race([
+            rejection,
+            page.waitForFunction(inspectConfirmation,{expected},{timeout:15000}).then(()=>null,()=>null)
+          ]);
+          if(failed){
+            const body=await Promise.race([failed.text().catch(()=>''),new Promise(r=>setTimeout(()=>r(''),1200))]);
+            const reason=rejectionCategory(body);
+            console.warn('SCHEDULER_REJECTION',JSON.stringify({status:400,reason}));
+            return {success:false,status:'scheduler_rejected',reason,message:'Scheduler returned HTTP 400. Transfer for review with consent. Do not retry.'};
+          }
           const checks=await page.evaluate(inspectConfirmation,{expected,report:true});
           const verified=Object.values(checks).every(Boolean);
           console.log('CONFIRMATION_CHECK',JSON.stringify(checks));
@@ -238,7 +267,6 @@ export async function runAvailability(input, wsEndpoint) {
         if(!summary.includes(dateLabel) || !summary.includes(input.target_time) || !summary.includes(input.transport) || input.services.some(service=>!summary.includes(service))) throw Error('selection_not_verified');
         const fields={first_name:await page.locator('#firstName').count(),last_name:await page.locator('#lastName').count(),phone:await page.locator('#phoneNumber').count(),email:await page.locator('#emailAddress').count()};
         if(Object.values(fields).some(n=>n!==1)) throw Error('contact_form_changed');
-        console.log('EMAIL_FIELD_RULES', JSON.stringify(await page.locator('#emailAddress').evaluate(e => ({required:e.required, ariaRequired:e.getAttribute('aria-required'), ngRequired:e.getAttribute('ng-required'), pattern:e.getAttribute('pattern'), validity:e.validity.valid, outer:e.outerHTML.replace(/value="[^"]*"/g,'value=""')}))));
         if(input.contact) {
           stage='contact';
           for(const [selector,value] of [['#firstName',input.contact.first_name],['#lastName',input.contact.last_name],['#emailAddress',input.contact.email]]) await page.locator(selector).fill(value);
@@ -246,6 +274,14 @@ export async function runAvailability(input, wsEndpoint) {
           if((await phone.inputValue()).replace(/\D/g,'')!==input.contact.phone.replace(/\D/g,'') || await page.locator('#emailAddress').inputValue()!==input.contact.email) throw Error('contact_not_verified');
         }
 
+        if(input.contact){
+          await page.locator('#phoneNumber').blur();
+          const valid=await page.waitForFunction(()=>['firstName','lastName','phoneNumber','emailAddress'].every(id=>{
+            const field=document.getElementById(id);
+            return field && field.value.trim() && field.validity.valid && !field.classList.contains('ng-invalid') && !field.classList.contains('ng-pending');
+          }),null,{timeout:2500}).then(()=>true,()=>false);
+          if(!valid)return {success:false,status:'not_submitted',error:'invalid_contact_form'};
+        }
         if(input.submit) {retained=true;return submitPrepared({page,browser,context,chosen,dateLabel,selectedVehicleModel},input);}
         let prepared_session_id;
         if(input.contact) {
@@ -314,6 +350,4 @@ export async function lookupCustomer({name,phone}, wsEndpoint) {
     return {success:true,status:'continued_to_vehicle_identity_unverified',found:null,can_continue:true};
   } finally { await context.close(); await browser.close(); }
 }
-
-
 
