@@ -101,3 +101,45 @@ export function assessBookingRequest(request, secret) {
 
 
 
+
+// Render the same work list for review and receipt from the signed booking inputs.
+export function spokenVisit(x){
+ const friendly={'Oil and Filter Change':'oil and filter change','Recall':'recall service','*Rotate Tires':'tire rotation','Wiper Replacement':'wiper blade replacement','A/C Concern':'air conditioning check'};
+ const work=x.services.map(label=>friendly[label]||label.replace(/^[* ]+/,''));
+ const note=(x.general_service_notes||(!work.length?x.service_notes:'')||'').trim();
+ if(note && !work.some(w=>w.toLowerCase()===note.toLowerCase()))work.push(note);
+ const day=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(x.date+'T12:00:00Z'));
+ const time=x.time.replace(':00 ',' ').replace(/^12 PM$/i,'noon');
+ const list=new Intl.ListFormat('en-US').format(work);
+ const transport=x.transport==='Wait at Dealership'?'waiting here':/shuttle/i.test(x.service_notes||'')?'drop-off with a shuttle request':'drop-off';
+ return (day+' at '+time+' for your '+x.vehicle_year+' '+x.vehicle_make+' '+x.vehicle_model+', for '+list+', '+transport).replace(/[<>{}]/g,'').replace(/\s+/g,' ').trim();
+}
+
+export function voiceOutcome(result,x){
+ const a=result?.appointment;
+ if(result?.success===true && result.status==='booked' && x.customer_confirmed===true &&
+    x.prepared_session_id && result.appointment_id==='rpa-submission:'+x.prepared_session_id &&
+    a?.date===x.date && a?.time===x.time && a?.transport===x.transport && a?.vehicle===x.vehicle_year+' '+x.vehicle_make+' '+x.vehicle_model){
+   return {...result,voice_status:'verified',receipt:'You’re booked for '+spokenVisit(x)+'. Is there anything else I can help you with?'};
+ }
+ return {success:false,status:result?.success===false && ['scheduler_rejected','not_submitted','name_required'].includes(result.status)?result.status:'outcome_unknown',voice_status:'blocked',receipt:null,...(result?.reason?{reason:result.reason}:{})};
+}
+
+// Recover only unambiguous Subaru ASR variants. Preserve a different explicit make.
+export function normalizeVehicle(x){
+ const missing=v=>!v || /^(?:null|undefined|unknown|none|n\/a|\{\{.*\}\})$/i.test(String(v).trim());
+ const canonical=v=>{
+   const key=String(v||'').toLowerCase().replace(/[ -]+/g,'');
+   return ({forster:'Forester',forester:'Forester',forrester:'Forester',crosstrack:'Crosstrek',crosstrick:'Crosstrek',crosstrek:'Crosstrek',xvcrosstrek:'XV Crosstrek',outback:'Outback',impreza:'Impreza',wrx:'WRX',legacy:'Legacy',ascent:'Ascent',solterra:'Solterra',brz:'BRZ',tribeca:'Tribeca',baja:'Baja'})[key];
+ };
+ const recovered=canonical(x.vehicle_make);
+ if(recovered && (missing(x.vehicle_model)||canonical(x.vehicle_model)===recovered))return {...x,vehicle_make:'Subaru',vehicle_model:recovered};
+ const model=canonical(x.vehicle_model);
+ if(model && (missing(x.vehicle_make)||/^subaru$/i.test(x.vehicle_make)))return {...x,vehicle_make:'Subaru',vehicle_model:model};
+ return x;
+}
+export function searchStatus(x){
+ if(!/^\d{4}$/.test(x.vehicle_year)||[x.vehicle_make,x.vehicle_model].some(v=>!v||/^(?:null|undefined|unknown|none|\{\{.*\}\})$/i.test(String(v).trim())))return 'vehicle_required';
+ if(!['Wait at Dealership','Drop Off Vehicle'].includes(x.transport))return 'transport_required';
+}
+
