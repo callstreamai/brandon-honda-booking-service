@@ -45,7 +45,7 @@ app.post('/book-service',authorize,async(req,res)=>{
  const gate=assessBookingRequest(x,secret);
  if(!gate.valid)return res.status(400).json({success:false,status:'not_submitted',reason:gate.reason});
  if(!liveBookingEnabled())return res.status(501).json({success:false,status:'not_submitted',message:'Booking submission is not enabled.'});
- try {const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true,submit:true},endpoint);return res.status(result.success===true?200:result.status==='outcome_unknown'?202:409).json(result);}
+ try {const result=await runAvailability({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true,submit:true},endpoint);return res.status((result.success===true || result.status==='scheduler_rejected')?200:result.status==='outcome_unknown'?202:409).json(result);}
  catch(_){console.error('booking preparation failed before submission');return res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
 app.listen(Number(process.env.PORT||10000),'0.0.0.0');
@@ -96,6 +96,4 @@ if(process.env.RUN_DEPENDENCY_AUDIT==='true') {
  child.on('exit',()=>{try{const a=JSON.parse(output);const issues=Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,fixAvailable:x.fixAvailable,via:(x.via||[]).filter(v=>typeof v==='object').map(v=>({name:v.name,range:v.range}))}));console.log('DEPENDENCY_AUDIT',JSON.stringify({counts:a.metadata?.vulnerabilities,issues}));}catch(_){console.error('DEPENDENCY_AUDIT_FAILED');}});
  child.on('error',()=>console.error('DEPENDENCY_AUDIT_FAILED'));
 }
-
-
 
