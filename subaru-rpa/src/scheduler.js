@@ -17,6 +17,15 @@ export function modelCandidates(input) {
     result.push(base);
     if(legacy && base==='wrx') result.push('impreza wrx');
   }
+  if(subaru){
+    for(const item of [...result]){
+      const m=item.match(/^(?:xv[ -]?)?cross?[ -]?trek( hybrid)?$/);
+      if(m) for(const prefix of ['crosstrek','xv crosstrek']){
+        const alias=prefix+(m[1]||'');
+        if(!result.includes(alias))result.push(alias);
+      }
+    }
+  }
   return result;
 }
 
@@ -106,7 +115,7 @@ export async function submitPrepared(s, input) {
             return {success:false,status:'scheduler_rejected',reason,message:'Scheduler returned HTTP 400. Transfer for review with consent. Do not retry.'};
           }
           const checks=await page.evaluate(inspectConfirmation,{expected,report:true});
-          const verified=Object.values(checks).every(Boolean);
+          const verified=['confirmed','date','time','transport','vehicle','services','first','last'].every(key=>checks?.[key]===true);
           console.log('CONFIRMATION_CHECK',JSON.stringify(checks));
           if(verified) {
             const result={success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
@@ -122,6 +131,7 @@ export async function submitPrepared(s, input) {
 const SCHEDULER_URL = 'https://ftmyerssubaru.myvehiclesite.com/appt/?theme=default';
 const clean = s => String(s ?? '').trim();
 export async function runAvailability(input, wsEndpoint) {
+  if(input.submit && !input.prepared_session_id)return {success:false,status:'not_submitted',reason:'review_required'};
   if(input.submit && input.prepared_session_id) {
     const s=preparedSessions.get(input.prepared_session_id);
     if(!s || s.fingerprint!==bookingFingerprint(input,process.env.WEBHOOK_SECRET)) return {success:false,status:'not_submitted',message:'Prepared session expired or details changed; review again.'};
