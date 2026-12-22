@@ -45,3 +45,12 @@ test('missing transportation or uncertain model requires clarification',()=>{
  assert.equal(searchStatus(x),undefined);
 });
 
+import {generalServiceNote} from '../src/scheduler.js';
+test('scheduled maintenance produces a general work item even with empty extraction',()=>{
+ for(const note of ['Scheduled maintenance','Regular, periodic maintenance.','routine maintenance','Maintenance']){
+ const input={vehicle_make:'Subaru',services:[],service_notes:note,general_service_notes:''};
+ assert.equal(generalServiceNote(input),note);
+ assert.equal(generalServiceNote({...input,services:['Oil and Filter Change']}),'');
+ }
+});
+
