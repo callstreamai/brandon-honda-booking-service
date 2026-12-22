@@ -43,6 +43,7 @@ export function generalServiceNote(input) {
   const general = input.general_service_notes === undefined ? input.service_notes : input.general_service_notes;
   if (String(general ?? '').trim() || input.services.length || !/^subaru$/i.test(input.vehicle_make)) return general;
   const note = String(input.service_notes ?? '').trim();
+  if(/^(?:(?:regular|scheduled|periodic|routine|general|factory|recommended|preventive)[, ]+)*maintenance(?: service)?[.!]?$/i.test(note))return note;
   return /\bcheck[\s‐‑–-]*ups?\b/i.test(note) ? note : general;
 }
 
