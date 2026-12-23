@@ -52,7 +52,7 @@ export function schedulingPolicy(x, now=new Date()) {
  if(typeof x.vehicle_make==="string" && Array.isArray(x.services) && !/^subaru$/i.test(x.vehicle_make.trim())){
   const maintenance=new Set(['Oil and Filter Change','Rotate And Balance','Air Filter','Cabin Filter','Wiper Replacement','4 Wheel Alignment','*Rotate Tires','Battery Service']);
   const concerns=/\b(repair\w*|diagnos\w*|check engine|warning|light came on|not working|won.t|not moving|noise|knock\w*|leak\w*|vibrat\w*|broken|flat|nail|puncture|blowing|inoperative|brake pads?|recall)\b/i;
-  const routine=/\b(maintenance|oil change|rotation|fluid|flush|filter|tune.up|spark plugs?|belt replacement|wiper blades?|alignment|balance|battery replacement|tire installation)\b/i;
+  const routine=/\b(maintenance|oil change|rotation|fluid|flush|filter|tune.up|spark plugs?|belt replacement|wiper blades?|alignment|balance|battery replacement|tire installation|new tires?|replace(?:ment)? tires?)\b/i;
   if(concerns.test(work)||(x.services||[]).some(s=>!maintenance.has(s))||(!x.services?.length&&!routine.test(work))||(x.general_service_notes&&!routine.test(x.general_service_notes))) blocked='For other makes we can schedule routine maintenance only. Offer Service for repairs or diagnostics.';
  }
  return {min_date,min_time,weekday_only,requires_dropoff,shuttle,blocked};
@@ -142,4 +142,3 @@ export function searchStatus(x){
  if(!/^\d{4}$/.test(x.vehicle_year)||[x.vehicle_make,x.vehicle_model].some(v=>!v||/^(?:null|undefined|unknown|none|\{\{.*\}\})$/i.test(String(v).trim())))return 'vehicle_required';
  if(!['Wait at Dealership','Drop Off Vehicle'].includes(x.transport))return 'transport_required';
 }
-
