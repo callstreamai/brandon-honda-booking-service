@@ -47,7 +47,11 @@ export function schedulingPolicy(x, now=new Date()) {
  const requires_dropoff=weekday_only;
  let blocked=null;
  if(/\b(state inspections?|emissions? inspections?|scratch(?:es)?|car wash(?:es)?)\b/.test(work)) blocked='That service is not offered by the dealership. Please clarify any other work you would like to schedule.';
- if(/\b(windshield|glass work|side window|auto butler|paint sealant|ceramic coating|we owe)\b/.test(work)) blocked='Our service team handles that work. Please offer a transfer.';
+ // A window motor or switch complaint is diagnostic work, not glass replacement.
+ const motion=/\bwindow\b[^.!?]{0,36}\b(?:won.t|will not|does not|doesn.t|can.t|cannot|stopped|not) (?:go|roll|move|open|close|work|going|moving|rolling|working)\b|\bwindow (?:regulator|motor|switch|stuck)\b/.test(work);
+ const glass=/\b(windshield|glass work|broken glass|cracked glass)\b/.test(work) ||
+  (/\bside windows?\b/.test(work)&&(!motion||/\b(glass|shattered|crack\w*|chip\w*|broken window|broken side window|window replacement)\b/.test(work)));
+ if(glass||/\b(auto butler|paint sealant|ceramic coating|we owe)\b/.test(work)) blocked='Our service team handles that work. Please offer a transfer.';
  if(/\b(special[- ]order(?:ed)? parts?|new key|key programming)\b/.test(work)&&x.parts_arrived!=='yes') blocked='Please confirm Parts or Service notified the customer that the part or key has arrived; otherwise offer Service assistance.';
  if(typeof x.vehicle_make==="string" && Array.isArray(x.services) && !/^subaru$/i.test(x.vehicle_make.trim())){
   const maintenance=new Set(['Oil and Filter Change','Rotate And Balance','Air Filter','Cabin Filter','Wiper Replacement','4 Wheel Alignment','*Rotate Tires','Battery Service']);
