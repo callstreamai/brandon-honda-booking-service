@@ -58,3 +58,10 @@ test('one retry for transient reads, never retry submission',async()=>{
  assert.equal(count,submit?1:2);
  }
 });
+test('window motion diagnosis plus rotation is distinct from glass work',()=>{
+ const blocked=service_notes=>schedulingPolicy({vehicle_make:'Subaru',services:['*Rotate Tires'],service_notes}).blocked;
+ assert(!blocked('Passenger side window does not go up or down. Tire rotation.'));
+ assert(blocked('cracked passenger side window does not go up or down'));
+ assert(blocked('replace side window'));
+ assert(blocked('window motor and windshield'));
+});
