@@ -7,9 +7,14 @@ import {hasServiceConcern} from './serviceMatch.js';
 const yes=v=>v===true||v==='true';
 export function preparationInput(input,policy){
  if(!yes(input.completion_fallbacks)||!input.call_id||['cancel','reschedule'].includes(input.existing_action)||
-    !['individual','business'].includes(input.customer_account_type)||policy.action!=='schedule')return null;
+    policy.action!=='schedule')return null;
+ // The first scheduling webhook can arrive before the account question.
+ // Open only the entry page until we know which intake to use.
+ if(!['individual','business'].includes(input.customer_account_type)){
+  return input.reynolds?{call_id:input.call_id,reynolds:true,background_prepare:true,early_form:true}:null;
+ }
  const fuel=['Gas','Hybrid','Diesel','Electric'].includes(input.vehicle_type)?input.vehicle_type:null;
- const early=!fuel||input.vehicle_mileage==null||!input.vehicle_model||!input.vehicle_year||!input.vehicle_make;
+ const early=(!input.reynolds&&(!fuel||input.vehicle_mileage==null))||!input.vehicle_model||!input.vehicle_year||!input.vehicle_make;
  return {...input,background_prepare:true,early_form:early,vehicle_type:fuel,transport_option:'dropoff',
   ...(early||!yes(input.service_complete)?{service_complete:false,service_concern:null,service_free_text:null,initial_request:null}:{})};
 }
@@ -23,14 +28,15 @@ export function searchInput(input){
 export function canPrefetch(input){
  return yes(input.anticipatory_availability)&&input.call_id&&
  !['cancel','reschedule'].includes(input.existing_action)&&
- input.vehicle_mileage!=null&&String(input.vehicle_mileage).trim()!==''&&
- ['vehicle_year','vehicle_make','vehicle_model','vehicle_type'].every(k=>input[k])&&hasServiceConcern(input.service_concern)&&
+ (input.reynolds||input.vehicle_mileage!=null&&String(input.vehicle_mileage).trim()!=='')&&
+ (!input.reynolds||Number(input.service_collection_contract)!==1||yes(input.service_complete))&&
+ (input.reynolds||!!input.vehicle_type)&&['vehicle_year','vehicle_make','vehicle_model'].every(k=>input[k])&&hasServiceConcern(input.service_concern)&&
  ['individual','business'].includes(input.customer_account_type)&&
  ['wait','dropoff','pickup'].includes(input.transport_option)&&
  (isServiceDate(input.preferred_date)||yes(input.earliest_requested))&&
  policyDecision(input).action==='schedule';
 }
-export const searchKey=i=>JSON.stringify([calendarFingerprint(i),i.preferred_date||null,yes(i.earliest_requested),i.preferred_time||null,i.service_recovery_answer||null,i.time_preference||null]);
+export const searchKey=i=>JSON.stringify([i.reynolds?i.caller_phone:null,calendarFingerprint(i),i.preferred_date||null,yes(i.earliest_requested),i.preferred_time||null,i.service_recovery_answer||null,i.time_preference||null]);
 export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacity=20,noticeMs=15000}={}){
  const jobs=new Map();
  const prune=()=>{for(const [id,j]of jobs)if(j.finished!==null&&now()-j.finished>ttlMs)jobs.delete(id);};

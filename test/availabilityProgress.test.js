@@ -37,3 +37,12 @@ test('fast searches skip reassurance, even with an empty calendar',async()=>{
  const p=createAvailabilityPrefetch(async()=>({success:true,status:'no_availability',available_slots:[]}));
  assert.equal((await p.consume(i)).status,'no_availability');
 });
+
+test('Reynolds can open only the landing page before account type, without sending customer details',()=>{
+ const incoming={call_id:'warm',completion_fallbacks:true,reynolds:true,caller_phone:'2065550147',customer_email:'test@example.com',service_concern:'oil change'};
+ const schedule={action:'schedule'};
+ assert.deepEqual(preparationInput(incoming,schedule),{call_id:'warm',reynolds:true,background_prepare:true,early_form:true});
+ assert.equal(preparationInput({...incoming,reynolds:false},schedule),null);
+ assert.equal(preparationInput({...incoming,existing_action:'reschedule'},schedule),null);
+ assert.equal(preparationInput(incoming,{action:'handoff'}),null);
+});

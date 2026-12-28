@@ -32,7 +32,7 @@ export function closestServiceCategories(concern,menu){
 export const namedServiceRules=[
   ['The Works®',/\bthe works\b/gi],
   ['Oil Change',/\b(?:oil (?:and filter )?(?:change|service)|change (?:the |my )?oil)\b/gi],
-  ['Tire Rotation',/\b(?:tire rotation|rotat(?:e|ing) (?:the |my )?tires)\b/gi],
+  ['Tire Rotation',/\b(?:(?:tire )?rotation|rotat(?:e|ing) (?:the |my )?tires)\b/gi],
   ['Wipers',/\b(?:windshield )?wiper(?:s|\s*blades?)?\b/gi],
   ['Battery',/\bbattery\b/gi],
   ['Brakes',/\bbrakes?\b/gi],

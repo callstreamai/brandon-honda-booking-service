@@ -22,18 +22,22 @@ export function schedulingDecision(i,policy){
  if(!yes(i.caller_phone_confirmed)||!/^1?\d{10}$/.test(String(i.caller_phone||'').replace(/\D/g,'')))return ask('caller_phone',Number(i.contact_contract_version)>=3&&/^\d{1,9}$/.test(String(i.caller_phone||'').replace(/\D/g,''))?'What are the remaining digits of that phone number?':'Is the number you’re calling from the best number for your appointment?');
  const vehicle=['vehicle_year','vehicle_make','vehicle_model'].filter(k=>!supplied(i[k]));
  if(vehicle.length)return ask('vehicle_identity',vehicle.length===3?'What is the year, make, and model of your vehicle?':`What is the ${vehicle.map(k=>k.replace('vehicle_','')).join(' and ')} of your vehicle?`);
- if(Number(i.contact_contract_version)>=2&&(!validEmail(i.customer_email||'')||!yes(i.email_confirmed)||yes(i.email_declined))){
-  if(yes(i.email_declined)){
-   if(yes(i.email_required_explained))return result('account_support');
-   return {...result('email_recovery_confirm'),email_required_explained:true,email_declined:false,email_accepted:false,email_confirmed:false,customer_email:'none',email_candidate:'none',email_helper_status:'clarify',email_resume_node:'policy_hook',email_question:'The scheduler requires an email address to book your appointment. What email address can we use?'};
+ if(!(i.reynolds&&i.saved_contact)){
+  if(Number(i.contact_contract_version)>=2&&(!validEmail(i.customer_email||'')||!yes(i.email_confirmed)||yes(i.email_declined))){
+   if(yes(i.email_declined)){
+    if(yes(i.email_required_explained))return result('account_support');
+    return {...result('email_recovery_confirm'),email_required_explained:true,email_declined:false,email_accepted:false,email_confirmed:false,customer_email:'none',email_candidate:'none',email_helper_status:'clarify',email_resume_node:'policy_hook',email_question:'The scheduler requires an email address to book your appointment. What email address can we use?'};
+   }
+   return result(business?'business_email':'contact_email');
   }
-  return result(business?'business_email':'contact_email');
+  if(!yes(i.email_confirmed)||(!validEmail(i.customer_email||'')&&!yes(i.email_declined)))return result(business?'business_email':'contact_email');
+  if(business&&!validEmail(i.customer_email||''))return result('account_support');
  }
- if(!yes(i.email_confirmed)||(!validEmail(i.customer_email||'')&&!yes(i.email_declined)))return result(business?'business_email':'contact_email');
- if(business&&!validEmail(i.customer_email||''))return result('account_support');
- if(!supplied(i.vehicle_type))return i.intake_field==='fuel_gas_confirmation'&&declinedGas(i.last_user_message)?ask('vehicle_type','Is it hybrid, diesel, or fully electric?'):ask('fuel_gas_confirmation','Is it gasoline-only?');
- if(!['Gas','Hybrid','Diesel','Electric'].includes(i.vehicle_type))return result('fuel_help');
- if(!supplied(i.vehicle_mileage))return ask('vehicle_mileage','About how many miles are on that vehicle? It is okay if you don’t know.');
+ if(!i.reynolds||/the works/i.test(i.service_concern||"")){
+  if(!supplied(i.vehicle_type))return i.intake_field==='fuel_gas_confirmation'&&declinedGas(i.last_user_message)?ask('vehicle_type','Is it hybrid, diesel, or fully electric?'):ask('fuel_gas_confirmation','Is it gasoline-only?');
+  if(!['Gas','Hybrid','Diesel','Electric'].includes(i.vehicle_type))return result('fuel_help');
+ }
+ if(!i.reynolds&&!supplied(i.vehicle_mileage))return ask('vehicle_mileage','About how many miles are on that vehicle? It is okay if you don’t know.');
  if(!hasServiceConcern(i.service_concern))return result('service_need','What service or concern would you like us to address?');
  if(Number(i.service_collection_contract)===1&&!yes(i.service_complete))return result('service_need',i.intake_field==='service_additions'?'What else would you like us to take care of?':'Anything else you would like us to take care of while it’s in?','service_additions');
  if(policy.action==='handoff'||policy.action==='decline')return result(null);

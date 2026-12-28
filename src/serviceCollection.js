@@ -20,12 +20,52 @@ export function retainConcernDetails(previous,current){
 }
 // The existing policy resolver owns list completion. An extractor marking the
 // first service complete must not skip the opportunity to add other work.
+// Apply incremental edits to the last complete list when the extractor sends
+// just the correction, or repeats the previous list. Never merge two callers.
+export function reviseWork(previous,extracted,reply){
+ if(!previous||!reply)return extracted;
+ const text=reply.trim().replace(/^(?:(?:actually|please|oh|okay|and)[, ]+)+/i,'');
+ if(!/^(?:skip|remove|cancel|add|leave off|take off|put back|include)\b/i.test(text))return extracted;
+ const delta=text.replace(/^(?:leave off|take off)\b/i,'remove').replace(/^put back\b/i,'add');
+ const item=delta.replace(/^(?:skip|remove|cancel|add|include)\s+(?:the\s+)?/i,'');
+ if(!serviceDescription(item).labels.length)return extracted;
+ if(extracted&&extracted!==previous&&extracted!==reply&&extracted!==item&&extracted!==text)return extracted;
+ return previous+', '+delta;
+}
+// Bland can send the complete list, only the latest item, or the old list.
+// Use this merge only while collecting additions. Replacements and removals
+// still go through the edit path, including corrections after a slot was offered.
+function cleanWork(value){
+ return value?.replace(/\bi have (?:a few|several|some) things[, ]+(?:but )?(?=i need)/gi,'')
+  .replace(/\b(?:no[,! ]+)+(?=i (?:need|want) you to (?:add|include)\b)/gi,'')
+  .replace(/\bi (?:need|want) you to (?:add|include)\b/gi,'add').trim();
+}
+function additions(previous,current,reply){
+ if(!previous||!reply)return current||previous;
+ if(/^(?:no[.! ]*$|nothing else\b|that(?:'s| is) (?:all|it)\b)/i.test(reply))return previous;
+ if(/\b(?:instead|only|just need|skip|remove|cancel|without|leave off|take off|replace .+ with|don.t (?:need|want)|do not (?:need|want))\b/i.test(reply))return current;
+ if(/(?:how much|what(?:'s| is) the (?:cost|price)|pricing)/i.test(reply)&&!/(?:add|need|include|want)\b/i.test(reply))return previous;
+ if(!current||current===previous){
+  if(!serviceDescription(reply).labels.length||/\b(?:price|cost|how much|not|no)\b/i.test(reply))return previous;
+  current=reply;
+ }
+ if(current.toLowerCase().startsWith(previous.toLowerCase()))return current;
+ const before=serviceDescription(previous),after=serviceDescription(current);
+ if(!before.unmatched&&before.labels.every(x=>after.labels.includes(x)))return current;
+ if(!after.unmatched&&!after.labels.length)return previous;
+ return previous+'. '+current;
+}
 export function createServiceCollection(file){
  const calls=new Map(file&&fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):[]);
  const persist=()=>{if(!file)return;fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});const temp=file+'.tmp';const fd=fs.openSync(temp,'w',0o600);try{fs.writeFileSync(fd,JSON.stringify([...calls]));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(temp,file);};
  const restore=input=>{
-  if(!hasServiceConcern(input.service_concern)||!calls.has(String(input.call_id||'')))return {};
-  const service_concern=retainConcernDetails(calls.get(String(input.call_id||''))?.concern,input.service_concern);
+  const stored=calls.get(String(input.call_id||''));
+  if(!stored)return {};
+  if(!hasServiceConcern(input.service_concern)){
+   return input.reynolds&&stored.recoveredAddition?{service_concern:stored.concern}:{};
+  }
+  if(input.reynolds&&stored?.original===input.service_concern)return {service_concern:stored.concern};
+  const service_concern=retainConcernDetails(stored?.concern,input.service_concern);
   return service_concern!==input.service_concern?{service_concern}:{};
  };
  const collect=function(input,now=Date.now()){
@@ -33,12 +73,24 @@ export function createServiceCollection(file){
  for(const [k,v]of calls)if(now-v.at>3600000)calls.delete(k);
  const key=String(input.call_id||'');if(!key)return {service_complete:false};
  const prior=calls.get(key)||{complete:false,concern:null};
- const concern=hasServiceConcern(input.service_concern)?(restore(input).service_concern||input.service_concern):null;
+ let concern=hasServiceConcern(input.service_concern)?(restore(input).service_concern||input.service_concern):null;
  const reply=String(input.last_user_message||'').trim();
+ if(input.reynolds&&prior.reply!==reply){
+  const turn=cleanWork(reply);
+  concern=reviseWork(prior.concern,cleanWork(concern),turn);
+  if(input.intake_field==='service_additions')concern=additions(prior.concern,concern,turn);
+ }
  if(!concern)prior.complete=false;
  if(input.intake_field==='service_additions'&&reply&&!reply.includes('{{')){
   const noMore=/^(?:no(?:pe)?\b|nothing else\b|that(?:'s| is) (?:all|it)\b)/i.test(reply);
   if(noMore||(concern&&concern!==prior.concern))prior.complete=true;
+ }
+ if(input.reynolds){
+  prior.recoveredAddition=!!concern&&!hasServiceConcern(input.service_concern)&&
+    (input.intake_field==='service_additions'||prior.recoveredAddition);
+  prior.original=concern!==input.service_concern?input.service_concern:null;
+  // Keep only edit commands. Email and other off-topic turns are not service data.
+  prior.reply=concern&&concern!==input.service_concern&&/\b(?:skip|remove|add|take off|leave off|put back|include)\b/i.test(reply)?reply:null;
  }
  prior.concern=concern;prior.at=now;calls.set(key,prior);persist();
  return {service_complete:prior.complete,...(concern&&concern!==input.service_concern?{service_concern:concern}:{})};

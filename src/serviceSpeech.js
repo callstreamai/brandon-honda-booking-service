@@ -5,7 +5,11 @@ const framing=/\b(?:uh|um|oh|ya|yeah|yep|yes|then|actually|also|please|as well)\
 const requests=/\b(?:i(?:'ll| will) (?:also )?(?:get|need|want|do)(?: some)?|i (?:just )?(?:need|want|would like)(?: to get)?|can (?:you|i) (?:get|have)|i have)\b/gi;
 const removed=x=>/^(?:(?:please|actually|just)\s+)*(?:skip|remove|cancel|no\s|not\s|don't\s|do not\s)/i.test(x);
 function neutral(text){
- return text.replace(framing,' ').replace(/\b(?:can|could|would) you (?:have|ask) (?:them|someone|the (?:team|advisor|technician)) (?:to )?/gi,'').replace(requests,' ').replace(/\bmy\s+/gi,'')
+ return text.replace(framing,' ').replace(/\s+/g,' ')
+  .replace(/\b(?:while (?:i'm|i am) there|i'm not done|i am not done|too$)\b/gi,' ')
+  .replace(/\bi i (?=need\b)/gi,'I ')
+  .replace(/\bcan someone look at (?:my |the )?(.+)$/i,'$1 inspection')
+  .replace(/\b(?:can|could|would) you (?:have|ask) (?:them|someone|the (?:team|advisor|technician)) (?:to )?/gi,'').replace(requests,' ').replace(/\bmy\s+/gi,'')
   .replace(/\bwhen i (?:hit|go over|drive over) (?:a )?bumps?\b/gi,'over bumps')
   .replace(/\bwhen i (brake|accelerate|drive|turn|stop)\b/gi,(_,verb)=>'when '+({brake:'braking',accelerate:'accelerating',drive:'driving',turn:'turning',stop:'stopping'}[verb.toLowerCase()]))
   .replace(/\b([\w]+)'s\s+(?=overheating|slipping|squeaking|rattling|leaking|shaking)/gi,'$1 ')
@@ -25,7 +29,13 @@ function refersToExistingConcern(part){
   ||new RegExp("^"+reference+" inspection$").test(x);
 }
 export function concernParts(value){
- const raw=String(value||'').replace(/’/g,"'").replace(/\bwiperblades?\b/gi,'wiper blades');
+ const raw=String(value||'').replace(/’/g,"'")
+  .replace(/\bwait[!,. ]+(?=i(?:'m| am) not done)/gi,'')
+  .replace(/\b(oil change)[., ]+(?:um[., ]+)?real change\b/gi,'$1')
+  .replace(/\b(oil change)\s+(?=tire rotation\b)/gi,'$1, ')
+  .replace(/\bcheck engine light that's on\b/gi,'check engine light is on')
+  .replace(/\b(check engine light is on)[. ]+i need that check[.! ]*$/i,'$1')
+  .replace(/\bwiperblades?\b/gi,'wiper blades');
  // Keep compound names together; split independent work items.
  const parts=raw.replace(/\boil and filter\b/gi,'oil filter').split(/[.!?;]+|,|\b(?:and|plus)\b/gi)
   .map(x=>neutral(x.replace(/\boil filter change\b/gi,'oil and filter change'))).filter(x=>x&&!/^(?:nothing else|that's (?:it|all)|that is (?:it|all)|inspect both concerns|check both concerns)$/i.test(x));
