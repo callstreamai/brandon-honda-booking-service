@@ -78,6 +78,7 @@ export function createAvailabilityPrefetch(run,{now=Date.now,ttlMs=90000,capacit
    result??=job.result;
    return {...defaults,...result,...(yes(input.completion_fallbacks)&&result.success&&/^\d{4}-\d{2}-\d{2}$/.test(String(result.preferred_date||''))?
     readbackFields({...input,preferred_time:result.preferred_time||input.preferred_time},result.preferred_date):{}),
+    ...(input.reynolds&&result.service_summary?{service_summary:result.service_summary,service_summary_source:result.service_summary_source}:{}),
     prefetch_used:prior===job,prefetch_wait_ms:now()-t,prefetch_total_ms:job.finished-job.started};
   },
   clearVehicleQuestion(id){

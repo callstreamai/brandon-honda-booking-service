@@ -74,7 +74,17 @@ export function createServiceCollection(file){
  const key=String(input.call_id||'');if(!key)return {service_complete:false};
  const prior=calls.get(key)||{complete:false,concern:null};
  let concern=hasServiceConcern(input.service_concern)?(restore(input).service_concern||input.service_concern):null;
- const reply=String(input.last_user_message||'').trim();
+ let reply=String(input.last_user_message||'').trim();
+ if(input.reynolds&&input.intake_field==='service_additions'){
+  // Ignore leading hesitation, but keep work after "no, actually add ...".
+  reply=reply.replace(/’/g,"'").replace(/^(?:(?:ah+|uh+|um+|oh|well|yeah|okay)\b[\s,!.–—-]*)+/i,'')
+   .replace(/^no[\s,!.]+(?=(?:actually |please |also )*(?:add|include|remove|skip|take off|put back)\b)/i,'');
+  if(/^(?:(?:no|nope|nah|nothing else|that(?:'s| is| was) (?:all|it)|thanks|thank you|i said|for now|we're good|i'm good)\b[\s,!.?]*)+$/i.test(reply)
+     &&/^(?:no\b|nope\b|nah\b|nothing else|that|we're good|i'm good)/i.test(reply)){
+   concern=prior.concern||concern;
+   reply='No';
+  }
+ }
  if(input.reynolds&&prior.reply!==reply){
   const turn=cleanWork(reply);
   concern=reviseWork(prior.concern,cleanWork(concern),turn);

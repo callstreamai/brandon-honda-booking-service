@@ -6,7 +6,7 @@ import {policyDecision, dealer, isServiceDate} from './policy.js';
 import {menuMatch,clarifyVehicle,correctedVehicle,vehicleKey} from './vehicleMatch.js';
 import {closestVehicle,machSpeech} from './reynoldsMatch.js';
 import {concernParts,serviceDescription} from './serviceSpeech.js';
-import {serviceSummaryFor} from './serviceSummary.js';
+import {prepareServiceSummary} from './serviceSummary.js';
 import {readbackFields} from './schedulerChoices.js';
 import {parseTimeLabel} from './slots.js';
 import {matchingSlots} from './appointmentPreferences.js';
@@ -459,13 +459,15 @@ async function findSlots(s,i){
  }
  if(!seen.length)return fail('no_availability',{available_slots:[],availability_search_exhausted:earliest});
  const date=seen.at(-1),time=times.includes(i.preferred_time)?i.preferred_time:times[0]||'none';
- if(times.length)s.offer={date,times,row:verifiedRow,transport:i.transport_option};
+ // Freeze what was offered so a late model response cannot change the approved notes.
+ const fields=readbackFields({...i,preferred_time:time},date);
+ if(times.length)s.offer={date,times,row:verifiedRow,transport:i.transport_option,summary:fields.service_summary};
  return {success:true,status:times.length?'availability_found':'no_availability',verified_services:s.plan.selected,
-  service_labels:s.plan.selected.join('|'),booking_notes:serviceSummaryFor(i),verified_transport:i.transport_option,
+  service_labels:s.plan.selected.join('|'),booking_notes:fields.service_summary,verified_transport:i.transport_option,
   ...vehicleDetails(s,i),transport_options:options,
   preferred_date:date,preferred_time:time,available_slots:times,calendar_reused:reused,searched_dates:seen,
   readback_confirmed:false,earliest_requested:false,calendar_date_selected:!!times.length,timezone:dealer.timezone,
-  ...readbackFields({...i,preferred_time:time},date),...(!times.length?emptyAvailabilityPreference(i,earliest):{})};
+  ...fields,...(!times.length?emptyAvailabilityPreference(i,earliest):{})};
 }
 // Notes enrich the selected operations. The review screen may have no editor.
 export async function optionalComments(p,summary){
@@ -532,8 +534,8 @@ async function review(s,i){
      phoneDigits(values.phoneNumber_input)!==lookup(i)||values.emailAddress_input!==i.customer_email)
    return fail('review_contact_mismatch',{missing:['firstName_input','lastName_input','phoneNumber_input','emailAddress_input'].filter(k=>!values[k])});
  }
- const booking_notes=serviceSummaryFor(i);
- const notes_status=s.card?.alternate?'skipped':await optionalComments(p,booking_notes);
+ const booking_notes=o.summary;
+ const notes_status=await optionalComments(p,booking_notes);
  return {success:true,status:'review_ready',submitted:false,booking_notes,notes_status,contact_checked:!s.saved||enteredContact,verified_services:s.plan.selected,verified_transport:o.transport,
   preferred_date:o.date,preferred_time:i.preferred_time,existing_vehicle:s.saved,...vehicleDetails(s,i)};
 }
@@ -600,6 +602,8 @@ export function createReynolds({env=process.env,connect=async()=>{
    s.identity=vehicleId;
   }
   if(!work||op==='prepare'&&!yes(i.service_complete))return op==='prepare'?{success:true,status:'services_ready'}:fail('service_required');
+  // The policy turn usually started this already. Resolved corrections get their own summary.
+  void prepareServiceSummary(i);
   if(s.stage==='services'){
    const r=await selectWork(s,i);
    if(!r.success){if(r.status==='service_mismatch')await open(s);return r;}

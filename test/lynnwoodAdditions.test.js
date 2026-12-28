@@ -33,3 +33,17 @@ test('separate symptoms stay in the local note with one diagnostic operation',()
  for(const condition of [/grinds/i,/right/i,/smoke/i,/overheat/i])assert.match(summary,condition);
  assert.deepEqual(planServices(v,menu).selected,['DIAGNOSTIC']);
 });
+test('a hesitant decline completes the list once without losing the original concern',()=>{
+ const concern='The vehicle seems to be pulling to one side. So I want to get that looked at.';
+ for(const answer of ["Ah, no, that's it.","No, that was it. I said.",'Um, no thanks.','Oh, that’s all.','Well, nope.']){
+  for(const extracted of [null,answer,concern]){
+   const result=reply(concern,answer,extracted);
+   assert.equal(result.service_complete,true);
+   assert.equal(result.service_concern,concern);
+   assert.equal(serviceDescription(result.service_concern).summary,'vehicle seems to be pulling to one side');
+  }
+ }
+ const changed=reply('oil change','Oh, no, also add wipers.','oil change');
+ assert.equal(changed.service_complete,true);
+ assert.deepEqual(serviceDescription(changed.service_concern).labels,['Oil Change','Wipers']);
+});

@@ -43,6 +43,7 @@ const expected={
 };
 async function replay([id,year,model,work,travel='dropoff',kind,fuel]){
  const call=id.replace(/-(?:saved|unknownYear)$/,'');
+ const pulling=call==='04b2ff2f';
  const ev=call==='7b587512',truck=call==='34283197';
 
  const t=Date.now(),trace=[],fleet=kind==='fleet',alternate=id.endsWith('-saved')||['savedFallback','savedCorrection','savedFleet'].includes(id),phone=alternate?'2065550146':id==='addVehicle'?'2065550148':'2065550147';
@@ -118,11 +119,12 @@ async function replay([id,year,model,work,travel='dropoff',kind,fuel]){
    if(r.next_step==='service_need')r=await policy('Nothing else.');
   }else{
    r=await policy(work,{service_concern:work});assert.equal(r.intake_field,'service_additions');
-   r=await policy('Nothing else.');
+   r=await policy(pulling?"Ah, no, that's it.":'Nothing else.');
+   if(pulling)assert.equal(v.service_concern,work);
   }
   assert.equal(r.next_step,'transport_option');
-  r=await policy(travel,{transport_option:travel});assert.equal(r.next_step,'contact_confirmation');
-  r=await policy('Text',{confirmation_method:'Text',earliest_requested:true});assert.equal(r.next_step,'availability_check');
+  r=await policy(pulling?'Weight works.':travel,{transport_option:travel});assert.equal(r.next_step,'contact_confirmation');
+  r=await policy(pulling?'Yeah, that works.':'Text',{confirmation_method:'Text',earliest_requested:true});assert.equal(r.next_step,'availability_check');
   const availability=async()=>{
    let a=await run('availability_check');
    if(a.status==='still_searching')a=await run('profile_lookup');
@@ -167,7 +169,7 @@ async function replay([id,year,model,work,travel='dropoff',kind,fuel]){
    if(r.status!=='service_clarification_required')break;
    if(kind==='alignment'&&!/two-wheel/i.test(r.service_recovery_question))continue;
    const reply=kind==='alignment'?'Four wheel':'Yes, I can drop it off.';
-   await policy(reply,{service_recovery_answer:reply});
+   await policy(pulling?'Yeah, that works.':reply,{service_recovery_answer:pulling?'Yeah, that works.':reply});
    r=await availability();
   }
   if(id==='lateCorrection'&&r.available_slots?.length){
@@ -203,11 +205,23 @@ async function replay([id,year,model,work,travel='dropoff',kind,fuel]){
   if(!alternate)assert.equal(v.customer_email.endsWith('@noemail.alphalabs.cloud'),refuse);
   assert.equal(fleet?v.business_name:v.customer_name,fleet?company:'Sample Caller');
   assert.equal(v.vehicle_model,model);
+  if(pulling){
+   assert.deepEqual(r.verified_services,[diagnostic]);
+   assert.equal(v.service_summary_source,'openai');
+   assert.equal(v.service_summary,'vehicle pulling to one side');
+   assert.equal(v.service_summary,r.booking_notes);
+   assert.equal(v.transport_option,'dropoff');
+  }
   if(simulate){
    const method=fleet?'Email':alternate?'Both':'Text';
    const pending=await run('submit_booking',{readback_confirmed:false,sms_consent:!fleet,confirmation_method:method});
    assert.equal(pending.status,'confirmation_required');
    const result=await run('submit_booking',{readback_confirmed:true});
+   if(pulling){
+    assert.equal(result.notes_status,'filled');
+    assert.equal(result.booking_notes,v.service_summary);
+    assert.match(result.booking_confirmation_speech,/vehicle pulling to one side on/);
+   }
    assert.equal(result.notification_method,method);assert.equal(result.status,'booked');assert.equal(result.submitted,true);
    assert.equal(result.appointment_confirmed,true);assert.match(result.booking_confirmation_speech,/is booked for/);
    assert.deepEqual(result.verified_services,r.verified_services);
@@ -233,13 +247,14 @@ async function replay([id,year,model,work,travel='dropoff',kind,fuel]){
   }
   if(alternate){
    for(const result of [r,reviewed]){
-    if(!ev&&!truck)assert.equal(result.requested_vehicle,'2023 Ford '+model);
+    if(!ev&&!truck)assert.equal(result.requested_vehicle,year+' Ford '+model);
     assert.equal(result.verified_vehicle,'2022 Lincoln Corsair');
     assert.equal(result.vehicle_update_required,true);
-    if(!ev&&!truck)assert.deepEqual(result.verified_services,[oil]);
+    if(!ev&&!truck)assert.deepEqual(result.verified_services,[pulling?diagnostic:oil]);
    }
    assert.equal(reviewed.existing_vehicle,true);
-   assert.equal(reviewed.notes_status,'skipped');
+   if(offline)assert.equal(reviewed.notes_status,'filled');
+   assert.equal(reviewed.booking_notes,v.service_summary);
   }
   if(id==='addVehicle'){
    assert.equal(reviewed.status,'email_in_use');
@@ -299,7 +314,7 @@ try{
  assert.equal(health.scheduler_provider,simulate?'reynolds-live':'reynolds-preview');assert.equal(health.booking_enabled,simulate);
  const saved=cases.filter(([id])=>['7b587512','34283197'].includes(id)).map(([id,...fields])=>[id+'-saved',...fields]);
  const missingYear=['7b587512-unknownYear',...cases.find(([id])=>id==='7b587512').slice(1)];
- const suite=offline?[...cases,...saved,missingYear,['savedFallback',2023,'Maverick','oil change'],['savedCorrection',2023,'Maverick','oil change'],['savedFleet',2023,'Maverick','oil change','dropoff','fleet'],['addVehicle',2023,'Maverick','oil change']]:cases;
+ const suite=offline?[...cases,...saved,missingYear,['04b2ff2f-saved',2025,'Maverick','The vehicle seems to be pulling to one side. So I want to get that looked at.','wait'],['savedFallback',2023,'Maverick','oil change'],['savedCorrection',2023,'Maverick','oil change'],['savedFleet',2023,'Maverick','oil change','dropoff','fleet'],['addVehicle',2023,'Maverick','oil change']]:cases;
  const work=suite.filter(([id])=>(!split||Object.hasOwn(pairs,id))&&(process.argv.length===2||process.argv.slice(2).includes(id)));
  async function worker(){
   while(work.length){

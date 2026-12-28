@@ -132,4 +132,13 @@ function screen(menu){
   }
  };
 }
+// Exercise the complete summary path for the hesitant-decline replay only.
+process.env.OPENAI_API_KEY='fixture';
+process.env.OPENAI_MODEL='fixture';
+globalThis.fetch=async(url,options)=>{
+ if(url!=='https://api.openai.com/v1/responses')throw Error('Outside network disabled');
+ const input=JSON.parse(options.body).input;
+ if(!input.includes('pulling to one side'))return {ok:false};
+ return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({summary:'vehicle pulling to one side'})}]}]});
+};
 await import('../../src/server.js');

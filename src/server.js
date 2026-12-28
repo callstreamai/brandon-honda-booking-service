@@ -7,6 +7,8 @@ import {createChangeDraftHandler} from './changeDraft.js';
 import {nextSchedulingStep,schedulingDecision} from './schedulingResume.js';
 import {lookupProfile as fordLookup} from './profileLookup.js';
 import {previewVehicleHelper} from './previewVehicleHelper.js';
+import {hasServiceConcern} from './serviceMatch.js';
+import {prepareServiceSummary} from './serviceSummary.js';
 import {createReynolds} from './reynolds.js';
 import {ingestReceipt} from './receiptIntake.js';
 import {registerManagementLink,cancelOperation,canReconcileCancellation} from './cancellation.js';
@@ -70,6 +72,8 @@ const server=http.createServer(async(req,res)=>{
     if(req.url==='/profile/lookup')return send(200,await lookupProfile(input));
     if(req.url==='/valet/review')return send(200,valetReview(input));
     if(req.url==='/policy'){const emailChange=await contactCorrection(input);if(emailChange)Object.assign(input,emailChange);const policy=policyDecision(input);
+      if(reynolds&&policy.action==='schedule'&&!['cancel','reschedule'].includes(input.existing_action)&&hasServiceConcern(input.service_concern))
+       void prepareServiceSummary(input);
       if(input.intake_field==='vehicle_correction')availabilityPrefetch.clearVehicleQuestion(input.call_id);
       const correction=!emailChange&&policy.action==='schedule'&&!['cancel','reschedule'].includes(input.existing_action)&&vehicleIntake(input);
       const preparation=!correction&&preparationInput(input,policy);

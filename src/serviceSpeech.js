@@ -21,7 +21,7 @@ function neutral(text){
 // Keep them if they are the only information supplied; never discard a named
 // component, symptom, negation, condition or requested correction.
 function refersToExistingConcern(part){
- const x=part.toLowerCase().replace(/\s+/g,' ').trim().replace(/^(?:can|could|would|will) you /,'');
+ const x=part.toLowerCase().replace(/\s+/g,' ').trim().replace(/^so /,'').replace(/^(?:can|could|would|will) you /,'');
  const reference="(?:it|that|this|them|those|these|both(?: concerns| issues)?|(?:that|this|the) (?:issue|problem|concern))";
  const task="(?:checked(?: out| over)?|inspected|looked at|looked into|diagnosed|fixed|repaired|taken care of)";
  return new RegExp("^(?:(?:to|get|have|need|want|just) )*"+reference+" "+task+"(?: for me)?$").test(x)
