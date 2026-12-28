@@ -16,6 +16,7 @@ function run(name,args,vars={}){
 const root='regression/lynnwood/';
 run('unit',['--test']);
 for(const test of ['archive','changes','email-excerpts','additions','preview'])run(test,[root+test+'.mjs']);
+run('isolated submit',[root+'preview.mjs','d22b4eed','80e4b4f9','savedCorrection','7b587512','34283197','lateContact','savedFleet'],{LYNNWOOD_SIMULATE_SUBMIT:'true'});
 for(const shape of ['merged','delta']){
  run(shape,[root+'preview.mjs'],{LYNNWOOD_SPLIT:shape});
  run(shape+'-late',[root+'preview.mjs','80e4b4f9'],{LYNNWOOD_SPLIT:shape,LYNNWOOD_PAIR:'late'});

@@ -11,6 +11,8 @@ const history=JSON.parse(readFileSync(new URL('./history.json',import.meta.url))
 const nodes=new Map(graph.nodes.map(n=>[n.id,n.data]));
 const secret=randomUUID(),port=randomInt(31000,46000),base='http://127.0.0.1:'+port;
 const offline=process.env.LYNNWOOD_OFFLINE==='true';
+const simulate=process.env.LYNNWOOD_SIMULATE_SUBMIT==='true';
+if(simulate)assert.ok(offline,'Submission tests must run in the network-isolated browser fixture');
 const split=process.env.LYNNWOOD_SPLIT;
 if(split){
  assert.ok(['merged','delta'].includes(split));
@@ -22,8 +24,8 @@ const paced=process.env.LYNNWOOD_PACED==='true';
 // transportation and notification questions. The short policy transition
 // after email is automatic. Time the wait from the last intake reply.
 const pauses=[0,4,4,6,6,0,6,4,4,4];
-const child=spawn(process.execPath,[offline?'regression/lynnwood/offline-server.mjs':'src/server.js'],{env:{PATH:process.env.PATH,PORT:String(port),WEBHOOK_SECRET:secret,SCHEDULER_PROVIDER:'reynolds-preview',LYNNWOOD_REYNOLDS_URL:offline?'https://r7604913.m.reyrey.net/service-portal/?token=fixture':process.env.LYNNWOOD_REYNOLDS_URL,BROWSERLESS_API_KEY:offline?'fixture':process.env.BROWSERLESS_API_KEY},stdio:'inherit'});
-const paths={policy_hook:'/policy',availability_check:'/availability',profile_lookup:'/availability',submit_booking:'/booking/review',email_recovery_helper:'/conversation/help'};
+const child=spawn(process.execPath,[offline?'regression/lynnwood/offline-server.mjs':'src/server.js'],{env:{PATH:process.env.PATH,PORT:String(port),WEBHOOK_SECRET:secret,SCHEDULER_PROVIDER:simulate?'reynolds-live':'reynolds-preview',LYNNWOOD_REYNOLDS_URL:offline?'https://r7604913.m.reyrey.net/service-portal/?token=fixture':process.env.LYNNWOOD_REYNOLDS_URL,BROWSERLESS_API_KEY:offline?'fixture':process.env.BROWSERLESS_API_KEY},stdio:'inherit'});
+const paths={policy_hook:'/policy',availability_check:'/availability',profile_lookup:'/availability',submit_booking:simulate?'/book':'/booking/review',email_recovery_helper:'/conversation/help'};
 // Independent expectations for the eleven calls previously stopped by comments.
 const diagnostic='DIAGNOSTIC',alignment='4 WHEEL ALIGNMENT',oil='**LUBE,OIL & FILTER';
 const expected={
@@ -201,6 +203,20 @@ async function replay([id,year,model,work,travel='dropoff',kind,fuel]){
   if(!alternate)assert.equal(v.customer_email.endsWith('@noemail.alphalabs.cloud'),refuse);
   assert.equal(fleet?v.business_name:v.customer_name,fleet?company:'Sample Caller');
   assert.equal(v.vehicle_model,model);
+  if(simulate){
+   const method=fleet?'Email':alternate?'Both':'Text';
+   const pending=await run('submit_booking',{readback_confirmed:false,sms_consent:!fleet,confirmation_method:method});
+   assert.equal(pending.status,'confirmation_required');
+   const result=await run('submit_booking',{readback_confirmed:true});
+   assert.equal(result.notification_method,method);assert.equal(result.status,'booked');assert.equal(result.submitted,true);
+   assert.equal(result.appointment_confirmed,true);assert.match(result.booking_confirmation_speech,/is booked for/);
+   assert.deepEqual(result.verified_services,r.verified_services);
+   assert.equal(result.preferred_date,r.preferred_date);assert.equal(result.preferred_time,r.preferred_time);
+   const repeat=await run('submit_booking');
+   assert.equal(repeat.success,false);
+   console.log('SIMULATED BOOKING PASS',id);
+   return 'booked';
+  }
   let reviewed=await run('submit_booking',{readback_confirmed:true});
   if(ev||truck){
    assert.equal(reviewed.status,'review_ready');
@@ -280,7 +296,7 @@ try{
  }
  assert.ok(health);
  console.log(offline?'OFFLINE FIXTURE':'LIVE REVIEW ONLY');
- assert.equal(health.scheduler_provider,'reynolds-preview');assert.equal(health.booking_enabled,false);
+ assert.equal(health.scheduler_provider,simulate?'reynolds-live':'reynolds-preview');assert.equal(health.booking_enabled,simulate);
  const saved=cases.filter(([id])=>['7b587512','34283197'].includes(id)).map(([id,...fields])=>[id+'-saved',...fields]);
  const missingYear=['7b587512-unknownYear',...cases.find(([id])=>id==='7b587512').slice(1)];
  const suite=offline?[...cases,...saved,missingYear,['savedFallback',2023,'Maverick','oil change'],['savedCorrection',2023,'Maverick','oil change'],['savedFleet',2023,'Maverick','oil change','dropoff','fleet'],['addVehicle',2023,'Maverick','oil change']]:cases;
@@ -288,7 +304,7 @@ try{
  async function worker(){
   while(work.length){
    const c=work.shift();console.log('starting',c[0]);
-   try{const result=await replay(c);console.log(c[0],result);if(result==='rate_limited')work.length=0;if(c[0].endsWith('-unknownYear')?result!=='missing_year_handoff':!['review_ready','policy_handoff'].includes(result))process.exitCode=1;}
+   try{const result=await replay(c);console.log(c[0],result);if(result==='rate_limited')work.length=0;if(c[0].endsWith('-unknownYear')?result!=='missing_year_handoff':!(simulate?['booked','policy_handoff']:['review_ready','policy_handoff']).includes(result))process.exitCode=1;}
    catch(e){console.log(c[0],e.name,e.message.slice(0,140),e.stack.split('\n').find(l=>l.includes('preview.mjs:')));process.exitCode=1;}
   }
  }

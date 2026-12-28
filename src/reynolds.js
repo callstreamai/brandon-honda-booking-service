@@ -1,3 +1,4 @@
+import {confirmationChannel,submitReynolds} from './reynoldsSubmit.js';
 import {chromium} from 'playwright-core';
 import {phoneDigits} from './bookingStore.js';
 import {accountTypeFor} from './accountType.js';
@@ -544,7 +545,6 @@ export function createReynolds({env=process.env,connect=async()=>{
 },now=Date.now,vehicleHelper}={}){
  const sessions=new Map();
  let blockedUntil=0;
- const limit=Math.max(1,Math.min(10,Number(env.MAX_BROWSER_SESSIONS)||2));
  const limited=()=>fail('rate_limited',{retry_after_seconds:Math.ceil((blockedUntil-now())/1000)});
  async function close(s){
   if(sessions.get(s.id)===s)sessions.delete(s.id);
@@ -578,9 +578,14 @@ export function createReynolds({env=process.env,connect=async()=>{
   const vehicleId=JSON.stringify([lookup(i),accountTypeFor(i),i.vehicle_make,i.vehicle_year,i.vehicle_model,i.vehicle_mileage,i.vehicle_type]);
   const work=String(i.service_concern||'').trim();
   const changed=(s.identity&&s.identity!==vehicleId)||(s.plan&&work&&work!==s.work);
-  if(op==='review'){
+  if(op==='review'||op==='book'){
    if(changed||!work||work!==s.work||(s.stage!=='calendar'&&!(s.stage==='contact'&&s.contactOffer)))return fail('selection_changed');
-   return review(s,i);
+   const checked=await review(s,i);
+   if(op==='review'||!checked.success)return checked;
+   s.stage='submitting';
+   const result=await submitReynolds(s.page,i,checked);
+   await close(s);
+   return result;
   }
   // A policy turn for a corrected email may warm the browser again. Keep
   // the contact form and slot unless the caller actually changed the booking.
@@ -605,7 +610,9 @@ export function createReynolds({env=process.env,connect=async()=>{
  function operate(op,i){
   const id=String(i.call_id||'').trim();
   if(!id||id.includes('{{'))return fail('call_id_required');
-  if(!['lookup','prepare','availability','review','close'].includes(op))return fail('reynolds_preview_only');
+  if(op==='book'&&env.SCHEDULER_PROVIDER==='reynolds-live'){
+   if(!yes(i.readback_confirmed)||!confirmationChannel(i))return fail('confirmation_required',{submitted:false});
+  }else if(!['lookup','prepare','availability','review','close'].includes(op))return fail('reynolds_preview_only');
   if(op!=='close'){
    if(['cancel','reschedule'].includes(i.existing_action))return fail('use_existing_change_flow');
    if(i.transport_option==='pickup')return fail('policy_handoff',{target:'service'});
@@ -616,8 +623,7 @@ export function createReynolds({env=process.env,connect=async()=>{
   let s=sessions.get(id);
   if(!s){
    if(op==='close')return {success:true,status:'session_closed'};
-   if(op==='review')return fail('selection_changed');
-   if(sessions.size>=limit)return fail('capacity');
+   if(op==='review'||op==='book')return fail('selection_changed');
    s={id,vehicleHelper,tail:Promise.resolve(),pending:0};sessions.set(id,s);
   }
   s.pending++;
@@ -664,6 +670,6 @@ export function createReynolds({env=process.env,connect=async()=>{
   const s=sessions.get(String(i.call_id));
   return !!(s?.profile&&s.phone===lookup(i)&&yes(i.caller_phone_confirmed)&&accountTypeFor(i)==='individual'&&savedSelection(s.profile.vehicles,i));
  }
- return {operate,vehicleIntake,savedContact,profileStep:i=>profileIntake(sessions.get(String(i.call_id)),i),lookupProfile:i=>operate('lookup',i),browserStats:()=>({active_sessions:sessions.size,session_limit:limit,rate_limited:blockedUntil>now()}),
+ return {operate,vehicleIntake,savedContact,profileStep:i=>profileIntake(sessions.get(String(i.call_id)),i),lookupProfile:i=>operate('lookup',i),browserStats:()=>({active_sessions:sessions.size,rate_limited:blockedUntil>now()}),
   shutdown:async()=>{clearInterval(reap);await Promise.all([...sessions.values()].map(s=>close(s)));}};
 }

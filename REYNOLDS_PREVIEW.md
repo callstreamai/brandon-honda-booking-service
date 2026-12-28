@@ -61,3 +61,9 @@ The preview selects matching menu items and adds a single Diagnostic for symptom
 The review response keeps the service summary in booking_notes. The optional notes_status field reports filled, mismatch or unavailable. Only filled means the full text was observed in the form. A missing editor leaves the operation choices intact. No review status proves an appointment was submitted or notes were delivered.
 
 For a release, run the same cases through a separately bound Bland test agent, verify audible timing, corrections and transfer consent, confirm real dealer acceptance and calendar management on authorized test records, and confirm no booking alerts are routed to unintended recipients. Reset the evidence for changed components before making a release decision.
+
+## Live voice test
+
+The separate voice test service uses SCHEDULER_PROVIDER=reynolds-live. The /book endpoint completes the caller-confirmed selection in the existing browser. It submits once and waits for Reynolds to display success. The /booking/review endpoint remains read-only. For this number Alpha Labs delivery is not configured. Confirmed change requests use the existing Service fallback. No application-level browser count is imposed. Provider limits still apply.
+
+The isolated submit group in run-suite.mjs clicks the fixture button in a network-blocked browser. It does not submit an appointment to the dealer.

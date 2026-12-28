@@ -3,7 +3,8 @@
 import {chromium} from 'playwright-core';
 import {menu} from './menu.mjs';
 import assert from 'node:assert/strict';
-assert.equal(process.env.SCHEDULER_PROVIDER,'reynolds-preview');
+assert.ok(['reynolds-preview','reynolds-live'].includes(process.env.SCHEDULER_PROVIDER));
+assert.equal(process.env.LYNNWOOD_REYNOLDS_URL,'https://r7604913.m.reyrey.net/service-portal/?token=fixture');
 assert.equal(process.env.BROWSERLESS_API_KEY,'fixture');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 chromium.connectOverCDP=async()=>{
@@ -18,6 +19,8 @@ function screen(menu){
  const page=document.querySelector('main');
  const render=html=>{page.innerHTML=html};
  const button=label=>'<button>'+label+'</button>';
+ const finish=button('Email')+button('Text')+button('Both')+'<input type="checkbox" id="disclaimerCheckbox"><button id="submit" disabled>Add Appointment</button>';
+ let channel;
  const other=values=>{
   render('<button aria-haspopup="listbox">Options</button>');
   page.querySelector('button').onclick=e=>{
@@ -96,7 +99,7 @@ function screen(menu){
     if(value===date)return calendar();
     if(value!=='Proceed'){time=value;return;}
     if(saved){
-     step='review';render('<h2>Review your appointment</h2>'+make+' '+model+' '+year+' '+date+' '+time+' '+selected.join(' ')+'<textarea name="comment"></textarea><button disabled>Add Appointment</button>');break;
+     step='review';render('<h2>Review your appointment</h2>'+make+' '+model+' '+year+' '+date+' '+time+' '+selected.join(' ')+'<textarea name="comment"></textarea>' + finish);break;
     }
     step='contact';render('<h2>Almost There</h2>'+inputs(['firstName','lastName','phoneNumber','email'])+button('Proceed'));break;
    case 'contact':
@@ -108,8 +111,23 @@ function screen(menu){
     }
     fields=Array.from(page.querySelectorAll('input'),i=>i.value);
     if(!fields.every(Boolean)||!time)throw Error('Missing contact or time');
-    step='review';render('<h2>Review your appointment</h2>'+make+' '+model+' '+year+' '+date.replace(/ (\d), /,' 0$1, ')+' '+time+' '+selected.join(' ')+inputs(['firstName','lastName','phoneNumber','emailAddress'])+'<button disabled>Add Appointment</button>');
+    step='review';render('<h2>Review your appointment</h2>'+make+' '+model+' '+year+' '+date.replace(/ (\d), /,' 0$1, ')+' '+time+' '+selected.join(' ')+inputs(['firstName','lastName','phoneNumber','emailAddress']) + finish);
     Array.from(page.querySelectorAll('input')).forEach((el,index)=>el.value=fields[index]);break;
+   case 'review':
+    if(['Email','Both','Text'].includes(value)){
+     channel=value;
+     if(value!=='Email'){
+      page.insertAdjacentHTML('beforeend','<div role="dialog"><h2>Text Message Opt In</h2><p>Express written consent to Pierre Ford of Lynnwood for messages about your vehicle and your service visit</p>'+button('No')+button('Yes')+'</div>');
+     }
+    }
+    if(value==='Yes')page.querySelector('[role=dialog]').remove();
+    if(value==='No')channel=null;
+    if(value==='Add Appointment'){
+     if(page.querySelector('[role=dialog]')||!channel||!page.querySelector('#disclaimerCheckbox').checked)throw Error('Missing confirmation');
+     step='complete';render('<h2>Congratulations!</h2><div>Your appointment was scheduled.</div>');break;
+    }
+    page.querySelector('#submit').disabled=!channel||!page.querySelector('#disclaimerCheckbox').checked;
+    break;
    default:throw Error('Unexpected activity after review');
   }
  };
