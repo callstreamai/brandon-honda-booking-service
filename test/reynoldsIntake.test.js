@@ -57,3 +57,12 @@ test('optional Reynolds draft email changes do not send or require a separate re
   assert.equal(r.customer_email,value.includes('@')?value:'');
  }
 });
+import {appointmentPreferences} from '../src/appointmentPreferences.js';
+test('explicit next week uses the next calendar week across a year boundary',()=>{
+ const now=new Date('2026-12-29T17:00:00Z');
+ const pref=last_user_message=>appointmentPreferences({reynolds:true,scheduling_contract_version:1,last_user_message},now);
+ assert.equal(pref('No, I need something for next week. Can we do Wednesday?').preferred_date,'2027-01-06');
+ assert.equal(pref('Can we do Wednesday?').preferred_date,'2026-12-30');
+ assert.equal(pref('Monday afternoon next week').preferred_date,'2027-01-04');
+ assert.equal(pref('Monday afternoon next week').time_preference,'afternoon');
+});
