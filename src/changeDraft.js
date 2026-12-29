@@ -1,3 +1,4 @@
+import {validEmail} from './emailRecovery.js';
 import {requestDetails,prepareChangeRequest,sendChangeRequest} from './changeRequest.js';
 
 const fields=Object.keys(requestDetails({}));
@@ -30,6 +31,12 @@ export function createChangeDraftHandler({interpret=interpretChangeCorrection,se
     if(present(input.customer_email)&&input.customer_email!==state.customer_email)state.email_confirmed=false;
     for(const field of fields)if(present(input[field]))state[field]=input[field];
     if(state.customer_email===input.customer_email&&[true,'true'].includes(input.email_confirmed))state.email_confirmed=true;
+   }
+   // Reynolds changes are staff requests. An optional email correction
+   // belongs to the draft and does not require its own confirmation loop.
+   if(input.reynolds){
+    if(!validEmail(state.customer_email||''))state.customer_email='';
+    state.email_confirmed=!!state.customer_email;
    }
    if(drafts.size>=500&&!prior)return {status:'draft_capacity',request_sent:false};
    drafts.set(id,{state,at:now(),ready:prepareChangeRequest(state).status==='request_ready'});

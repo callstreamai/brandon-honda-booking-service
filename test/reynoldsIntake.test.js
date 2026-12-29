@@ -40,3 +40,20 @@ test('unfinished addition and service replacement',()=>{
  assert.equal(collect({...i,service_concern:'The Works. Yeah, I also.',last_user_message:'Yeah, I also.'}).service_complete,false);
  assert.equal(collect({...i,service_concern:'The Works. I just need the alignment.',last_user_message:'I just need the alignment.'}).service_concern,'alignment.');
 });
+import {createChangeDraftHandler} from '../src/changeDraft.js';
+test('clarify an ambiguous truck before selecting a make, keep year and model',()=>{
+ const i={intake_field:'vehicle_identity',last_user_message:'A 2023 S250',vehicle_model:'S250',vehicle_make:'Mercedes-Benz',vehicle_year:'2023'};
+ reynoldsIntake(i);assert.equal(i.vehicle_make,null);
+ i.last_user_message="It's a Ford.";i.vehicle_make='Ford';reynoldsIntake(i);
+ assert.equal(i.vehicle_model,'F250');assert.equal(i.vehicle_year,'2023');
+ i.vehicle_model='S250';i.vehicle_make='Mercedes-Benz';i.last_user_message='Mercedes S250';reynoldsIntake(i);
+ assert.equal(i.vehicle_make,'Mercedes-Benz');assert.equal(i.vehicle_model,'S250');
+});
+test('optional Reynolds draft email changes do not send or require a separate readback',async()=>{
+ const i={reynolds:true,authoritative_draft:true,call_id:'draft',prepare_only:true,existing_action:'cancel',customer_account_type:'individual',customer_name:'Test Person',caller_phone:'2065550150',vehicle_year:'2024',vehicle_make:'Ford',vehicle_model:'Bronco',existing_appointment:'Tomorrow noon',service_concern:'Oil'};
+ const apply=createChangeDraftHandler({interpret:async value=>({customer_email:value})});
+ for(const value of ['','new@example.org','not an address']){
+  const r=await apply({...i,correction_utterance:value});assert.equal(r.status,'request_ready');assert.equal(r.request_sent,false);
+  assert.equal(r.customer_email,value.includes('@')?value:'');
+ }
+});

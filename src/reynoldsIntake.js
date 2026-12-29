@@ -20,6 +20,9 @@ export function reynoldsIntake(i){
   i.sms_consent=accepted;
   i.confirmation_method=accepted?(i.confirmation_method==='Both'?'Both':'Text'):'Email';
  }
+ // A bare S250 can be a misheard truck. Do not infer Mercedes from it.
+ if(['vehicle_identity','saved_vehicle'].includes(i.intake_field)&&/^s[- ]?[2-6]50$/i.test(i.vehicle_model||'')&&
+    /\bs[- ]?[2-6]50\b/i.test(reply)&&! /\b(?:ford|mercedes|benz)\b/i.test(reply))i.vehicle_make=null;
  if(i.vehicle_make==='Ford'&&/^s[- ]?[2-6]50$/i.test(i.vehicle_model||''))i.vehicle_model=i.vehicle_model.replace(/^s/i,'F');
 }
 export function reynoldsState(i){
