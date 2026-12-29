@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {reynoldsIntake,reynoldsState} from '../src/reynoldsIntake.js';
+import {enterServiceMenu,savedSelection,reynoldsModel} from '../src/reynolds.js';
+import {schedulingDecision} from '../src/schedulingResume.js';
+import {createServiceCollection} from '../src/serviceCollection.js';
+test('service menu skips only explicit no-recall results',async()=>{
+ for(const screen of ['menu','empty','recall']){
+  let skipped=0;
+  const selector=(visible)=>({isVisible:async()=>visible(),or(){return this},first(){return this},and(){return this},waitFor:async()=>{},click:async()=>skipped++});
+  const page={locator:()=>selector(()=>screen==='menu'||skipped),getByText:r=>selector(()=>r.test('Skip')||screen==='empty')};
+  assert.equal(await enterServiceMenu(page),screen!=='recall');
+  assert.equal(skipped,screen==='empty'?1:0);
+ }
+});
+test('drop-off is the only on-site offer, and requests to wait carry a note',()=>{
+ const i={reynolds:true,customer_name:'Test Caller',caller_phone:'2065550111',caller_phone_confirmed:true,vehicle_make:'Ford',vehicle_year:'2022',vehicle_model:'Bronco',saved_contact:true,service_concern:'Oil change'};
+ reynoldsIntake(i);assert.equal(i.customer_account_type,'individual');
+ const a=schedulingDecision(i,{action:'schedule'});assert.equal(a.intake_field,'dropoff');assert.doesNotMatch(a.step_question,/wait/i);
+ Object.assign(i,{intake_field:a.intake_field,last_user_message:'I need to wait.'});reynoldsIntake(i);
+ assert.equal(i.transport_option,'dropoff');assert.match(reynoldsState(i).advisor_note,/requests to wait/);
+ Object.assign(i,{last_user_message:'I can drop it off.'});reynoldsIntake(i);assert.equal(i.wait_requested,false);
+ i.transport_option='pickup';reynoldsIntake(i);assert.equal(i.transport_option,'pickup');
+});
+test('negative SMS response cannot authorize texting or loop',()=>{
+ for(const msg of ['No, thanks.','No, do not text me','Email only']){
+  const i={intake_field:'text_consent',last_user_message:msg,confirmation_method:'None',sms_consent:false};reynoldsIntake(i);
+  assert.equal(i.confirmation_method,'Email');assert.equal(i.sms_consent,false);
+ }
+});
+test('select correct saved truck before alternate and match variant prefixes',()=>{
+ const i={vehicle_make:'Ford',vehicle_model:'Bronco',vehicle_year:2022};
+ assert.equal(savedSelection(['Ford Escape 2021','Ford Truck Bronco 2022'],i).alternate,false);
+ assert.equal(reynoldsModel({...i,vehicle_model:'Truck Bronco'},['Bronco Sport','Bronco']),'Bronco');
+ assert.equal(reynoldsModel({...i,vehicle_model:'Focus'},['Fusion','Escape']),null);
+});
+test('unfinished addition and service replacement',()=>{
+ const collect=createServiceCollection(),i={call_id:'one',service_collection_contract:1,reynolds:true,service_concern:'The Works'};
+ collect(i);i.intake_field='service_additions';
+ assert.equal(collect({...i,service_concern:'The Works. Yeah, I also.',last_user_message:'Yeah, I also.'}).service_complete,false);
+ assert.equal(collect({...i,service_concern:'The Works. I just need the alignment.',last_user_message:'I just need the alignment.'}).service_concern,'alignment.');
+});

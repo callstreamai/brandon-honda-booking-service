@@ -53,7 +53,7 @@ export async function submitReynolds(page,input,review){
   if(!await done.isVisible())return {success:false,status:'submission_unknown'};
  }catch{return {success:false,status:'submission_unknown'};}
  const {appointment_date_spoken,appointment_time_spoken}=readbackFields(input,review.preferred_date);
- const service_summary=review.booking_notes||readbackFields(input,review.preferred_date).service_summary;
+ const service_summary=review.booking_notes?.replace(/ Customer requests to wait on site\. Scheduled as drop-off\.$/,'')||readbackFields(input,review.preferred_date).service_summary;
  return {...review,notification_method:selected,status:'booked',submitted:true,appointment_confirmed:true,
   booking_confirmation_speech:`Your appointment at Pierre Ford and Lincoln of Lynnwood is booked for ${service_summary} on ${appointment_date_spoken} at ${appointment_time_spoken}. Is there anything else I can help you with?`};
 }

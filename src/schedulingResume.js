@@ -45,6 +45,10 @@ export function schedulingDecision(i,policy){
  const dropOnly=policy.dropOnly||policy.action==='clarify'&&policy.field==='transport_option'&&/requires drop-off/.test(policy.reason||'');
  const pickupEligible=Number(i.contact_contract_version)<3&&/^(ford|lincoln)$/i.test(i.vehicle_make||'');
  const transport=normalizeTransport(i.transport_option);
+ if(i.reynolds&&!['wait','dropoff','pickup'].includes(transport)){
+  if(i.intake_field==='dropoff')return result('pathway_recovery_help');
+  return result('transport_option','We schedule this as a drop-off. Does that work for you?','dropoff');
+ }
  if(!['wait','dropoff','pickup'].includes(transport)||policy.action==='clarify'&&policy.field==='transport_option')return result('transport_option',dropOnly?(pickupEligible?'For this service, would you prefer drop-off or pickup and delivery?':'This service requires drop-off. Would that work for you?'):(pickupEligible?'Would you prefer to wait, drop off, or use pickup and delivery?':'Would you prefer to wait or drop off?'));
  if(transport==='pickup'){
   if(!supplied(i.pickup_address)||!/^\d+\s+.+\b\d{5}(?:-\d{4})?\s*$/.test(i.pickup_address))return result('valet_details','What is the full pickup address, including city, state, and ZIP code?');
@@ -54,7 +58,7 @@ export function schedulingDecision(i,policy){
   if(i.vehicle_operable==='no')return result('pathway_recovery_help');
   if(valetMissing(i))return result('prepare_valet_readback');
  }
- if(!['Text','Email','Both','None','Phone'].includes(i.confirmation_method))return result('contact_confirmation');
+ if(!['Text','Email','Both','None','Phone'].includes(i.confirmation_method))return result('contact_confirmation','',i.reynolds?'text_consent':'');
  if(!isServiceDate(i.preferred_date)&&!yes(i.earliest_requested))return result('date_preference');
  return result('availability_check');
 }

@@ -1,3 +1,4 @@
+import {fillerFor,isFiller} from './emailRecovery.js';
 import {confirmationChannel,submitReynolds} from './reynoldsSubmit.js';
 import {chromium} from 'playwright-core';
 import {phoneDigits} from './bookingStore.js';
@@ -206,11 +207,12 @@ export function profileMatch(vehicles,i){
 // Keep the caller's vehicle in intake. Only the portal uses the saved card.
 export function savedSelection(vehicles,i){
  const requested=key([i.vehicle_make,i.vehicle_model,i.vehicle_year].join(' '));
- const label=vehicles.find(v=>key(v)===requested)||vehicles[0];
+ const normal=x=>key(x).replace(/^fordtruck/,'ford').replace('superduty','');
+ const label=vehicles.find(v=>key(v)===requested)||vehicles.find(v=>normal(v)===normal(requested))||vehicles[0];
  if(!label)return null;
  const [,name,year]=label.match(/^(.+) ((?:19|20)\d{2})$/)||[];
  if(!name)return null;
- return {name,year,alternate:key(label)!==requested};
+ return {name,year,alternate:normal(label)!==normal(requested)};
 }
 function vehicleDetails(s,i){
  const requested=[i.vehicle_year,i.vehicle_make,i.vehicle_model].join(' ');
@@ -267,6 +269,10 @@ async function identify(s,i){
  return s.profile;
 }
 export function reynoldsModel(i,choices){
+ if(key(i.vehicle_make)==='ford'&&/^truck/.test(key(i.vehicle_model))){
+  const exact=choices.filter(v=>key(v)===key(i.vehicle_model).replace(/^truck/,''));
+  if(exact.length===1)return exact[0];
+ }
  if(key(i.vehicle_make)==='lincoln'&&/^navigator(?:long|l|reservelong|reservel|longreserve|lreserve|longwheelbase|lwb)$/.test(key(i.vehicle_model))){
   const l=choices.filter(x=>key(x)==='navigatorl');
   return l.length===1?l[0]:null;
@@ -312,6 +318,22 @@ async function selectValue(p,field,i){
  if(value)await p.getByRole('option',{name:value,exact:true}).click();
  return {value,choices};
 }
+// Some saved vehicles have an intermediate recalls screen after mileage.
+export async function enterServiceMenu(p){
+ const cards=p.locator('h4[id=h4Card]:visible').first();
+ const skip=p.getByText(/^Skip$/i,{exact:true}).and(p.locator(':visible')).first();
+ await cards.or(skip).first().waitFor({timeout:13000});
+ if(await cards.isVisible())return true;
+ const empty=p.getByText(/^No recalls (?:were )?found for your vehicle[.!]?$/i).and(p.locator(':visible')).first();
+ try{await empty.or(cards).first().waitFor({timeout:3500});}
+ catch(e){if(e.name==='TimeoutError')return false;throw e;}
+ if(!await cards.isVisible()){
+  if(!await empty.isVisible())return false;
+  await skip.click();
+  await cards.waitFor({timeout:12000});
+ }
+ return true;
+}
 async function vehicle(s,i){
  const p=s.page,profile=await identify(s,i);
  if(!profile.success)return profile;
@@ -356,7 +378,10 @@ async function vehicle(s,i){
   model=reynoldsModel(request,choices);
   if(!model){
    const match=await closestVehicle('vehicle_model',request,choices,s.vehicleHelper);
-   if(!match.value)return needVehicle(s,i,'vehicle_model',choices,match.issue);
+   if(!match.value){
+    if(!match.issue.candidate)match.issue.question='Could you confirm the year and model? I couldn’t find that combination.';
+    return needVehicle(s,i,'vehicle_model',choices,match.issue);
+   }
    model=match.value;
   }
  }
@@ -368,7 +393,7 @@ async function vehicle(s,i){
   await p.locator('#mileageText_input:visible,#estMileageText_input:visible').fill(miles);
   await proceed(p);
  }
- await p.locator('h4[id=h4Card]').first().waitFor();
+ if(!await enterServiceMenu(p))return fail('policy_handoff',{target:'service'});
  s.stage='services';s.saved=!!saved;
  return {success:true};
 }
@@ -485,7 +510,7 @@ export async function optionalComments(p,summary){
   return 'unavailable';
  }
 }
-async function review(s,i){
+async function review(s,i,retried=false){
  const p=s.page,o=s.contactOffer||s.offer;
  if(!o||s.day!==i.preferred_date||o.date!==i.preferred_date||o.transport!==i.transport_option||!o.times.includes(i.preferred_time))return fail('selection_changed');
  if(!s.contactOffer){
@@ -517,6 +542,11 @@ async function review(s,i){
    await picker(p,'Try Again').click();
    await p.locator('#email_input:visible').waitFor();
    s.contactOffer={...o,times:[i.preferred_time]};
+   // The slot is still on the contact form. Never re-click Add Appointment.
+   if(!retried&&i.call_id&&!isFiller(i.customer_email)){
+    const result=await review(s,{...i,customer_email:fillerFor(i.call_id)},true);
+    return {...result,email_fallback:true};
+   }
    return fail('email_in_use',{submitted:false,next_step:accountTypeFor(i)==='business'?'business_email':'contact_email',
     preferred_date:o.date,preferred_time:i.preferred_time,verified_services:s.plan.selected});
   }
@@ -534,7 +564,7 @@ async function review(s,i){
      phoneDigits(values.phoneNumber_input)!==lookup(i)||values.emailAddress_input!==i.customer_email)
    return fail('review_contact_mismatch',{missing:['firstName_input','lastName_input','phoneNumber_input','emailAddress_input'].filter(k=>!values[k])});
  }
- const booking_notes=o.summary;
+ const booking_notes=o.summary+(yes(i.wait_requested)?' Customer requests to wait on site. Scheduled as drop-off.':'');
  const notes_status=await optionalComments(p,booking_notes);
  return {success:true,status:'review_ready',submitted:false,booking_notes,notes_status,contact_checked:!s.saved||enteredContact,verified_services:s.plan.selected,verified_transport:o.transport,
   preferred_date:o.date,preferred_time:i.preferred_time,existing_vehicle:s.saved,...vehicleDetails(s,i)};
@@ -574,6 +604,7 @@ export function createReynolds({env=process.env,connect=async()=>{
   // The same invalid vehicle can arrive from several background policy turns before
   // the caller hears the question. Reuse that result until a vehicle field changes.
   if(s.issue?.phone===lookup(i)&&s.issue.key===vehicleKey(i)&&op!=='review')return clarifyStep(s.issue);
+  if(s.issue&&s.stage==='profile')await open(s);
   if(s.issue)s.issue=null;
   if(s.choice?.phone===lookup(i)&&s.choice.vehicle===vehicleKey(i)&&i.service_concern===s.choice.before)i={...i,service_concern:s.choice.after};
   if(s.choice&&i.service_concern&&i.service_concern!==s.choice.after)s.choice=null;
@@ -583,9 +614,12 @@ export function createReynolds({env=process.env,connect=async()=>{
   if(op==='review'||op==='book'){
    if(changed||!work||work!==s.work||(s.stage!=='calendar'&&!(s.stage==='contact'&&s.contactOffer)))return fail('selection_changed');
    const checked=await review(s,i);
+   if(checked.email_fallback)i={...i,customer_email:fillerFor(i.call_id),confirmation_method:yes(i.sms_consent)?'Text':'Email'};
    if(op==='review'||!checked.success)return checked;
    s.stage='submitting';
    const result=await submitReynolds(s.page,i,checked);
+   if(result.status==='booked'&&result.submitted===true&&result.appointment_confirmed===true&&yes(i.wait_requested))
+    result.advisor_note=checked.booking_notes;
    await close(s);
    return result;
   }

@@ -88,7 +88,13 @@ export function createServiceCollection(file){
  if(input.reynolds&&prior.reply!==reply){
   const turn=cleanWork(reply);
   concern=reviseWork(prior.concern,cleanWork(concern),turn);
-  if(input.intake_field==='service_additions')concern=additions(prior.concern,concern,turn);
+  if(input.intake_field==='service_additions'){
+   if(/^(?:i\s+)?(?:also|and|plus|yes|yeah|one more thing|i also need)[.!?, ]*$/i.test(turn||'')){
+    concern=prior.concern;prior.complete=false;
+   }else if(/^(?:i )?(?:just need|only want|only need) (?:the )?/i.test(turn||'')&&serviceDescription(turn).labels.length){
+    concern=turn.replace(/^(?:i )?(?:just need|only want|only need) (?:the )?/i,'');
+   }else concern=additions(prior.concern,concern,turn);
+  }
  }
  if(!concern)prior.complete=false;
  if(input.intake_field==='service_additions'&&reply&&!reply.includes('{{')){
