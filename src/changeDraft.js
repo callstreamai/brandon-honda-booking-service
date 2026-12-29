@@ -39,8 +39,9 @@ export function createChangeDraftHandler({interpret=interpretChangeCorrection,se
     state.email_confirmed=!!state.customer_email;
    }
    if(drafts.size>=500&&!prior)return {status:'draft_capacity',request_sent:false};
-   drafts.set(id,{state,at:now(),ready:prepareChangeRequest(state).status==='request_ready'});
-   return {...prepareChangeRequest(state),...requestDetails(state),email_confirmed:state.email_confirmed,request_confirmed:false,correction_utterance:'none'};
+   const prepared=prepareChangeRequest({...state,reynolds:input.reynolds});
+   drafts.set(id,{state,at:now(),ready:prepared.status==='request_ready'});
+   return {...prepared,...requestDetails(state),email_confirmed:state.email_confirmed,request_confirmed:false,correction_utterance:'none'};
   }
   if(!prior)return {status:'fresh_readback_required',request_sent:false};
   if(present(input.correction_utterance))return {status:'fresh_readback_required',request_sent:false};

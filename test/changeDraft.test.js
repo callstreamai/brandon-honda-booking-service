@@ -24,3 +24,23 @@ test('actual early prepare then multi-field intake preserves email and vehicle t
  const locked=await h({...input,call_id:'early-prepare',prepare_only:true,vehicle_model:'Focus',customer_email:'wrong@example.com'});
  assert.equal(locked.vehicle_model,'Bronco');assert.equal(locked.customer_email,'bilma@alphadriveai.com');assert.equal(locked.request_fingerprint,r.request_fingerprint);
 });
+test('Reynolds test line records only the approved draft, never labels an alert sent',async t=>{
+ const network=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected network request')});
+ for(const existing_action of ['cancel','reschedule']){
+  const h=createChangeDraftHandler({interpret:async()=>({existing_appointment:'December 31 at 9 AM'})});
+  const args={...input,reynolds:true,record_only:true,existing_action,vehicle_model:'Bronco',service_concern:'the works and new wipers',existing_appointment:'December 30 at 9:30 AM',requested_change:'January 4 at 11 AM',transport_option:'wait'};
+  const initial=await h({...args,prepare_only:true});
+  assert.match(initial.request_summary,/Bronco appointment for The Works and new wipers/);
+  assert.doesNotMatch(initial.request_summary,/Transportation:|RPA TEST|provided|unchanged|email/i);
+  if(existing_action==='cancel')assert.doesNotMatch(initial.request_summary,/January|wait/);
+  else assert.match(initial.request_summary,/January 4th at 11 AM, and you'd like to wait/);
+  const changed=await h({...args,prepare_only:true,correction_utterance:'Actually December thirty first'});
+  assert.match(changed.request_summary,/December 31st/);
+  const confirm={...args,request_confirmed:true,confirmed_fingerprint:changed.request_fingerprint};
+  assert.equal((await h({...confirm,confirmed_fingerprint:initial.request_fingerprint})).status,'fresh_readback_required');
+  assert.equal((await h({...confirm,request_confirmed:false})).status,'confirmation_required');
+  assert.equal((await h({...confirm,request_abandoned:true})).status,'request_abandoned');
+  assert.deepEqual(await h(confirm),{status:'request_recorded',request_sent:false,email_id:null});
+ }
+ assert.equal(network.mock.callCount(),0);
+});
