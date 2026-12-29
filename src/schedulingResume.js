@@ -13,6 +13,10 @@ export function schedulingDecision(i,policy){
  const result=(next_step,step_question='',intake_field='')=>({next_step,step_question,intake_field});
  const ask=(field,question)=>result('contact_name',question,field);
  const business=accountTypeFor(i)==='business';
+ // A department-only opening is a request for that department. Never
+ // interpret a later answer to a scheduling question as this shortcut.
+ if(i.reynolds&&!supplied(i.intake_field)&&!supplied(i.customer_name)&&!yes(i.caller_phone_confirmed)&&
+    /^(?:the )?service(?: department)?(?:,? please)?[.!?]*$/i.test(String(i.last_user_message||'').trim()))return result('dial_service');
  if(Number(i.contact_contract_version)>=3&&normalizeTransport(i.transport_option)==='pickup')return result('dial_service');
  if(Number(i.contact_contract_version)>=3&&yes(i.email_declined))return result('account_support');
  if(!accountTypeFor(i))return result('account_type');

@@ -66,3 +66,13 @@ test('explicit next week uses the next calendar week across a year boundary',()=
  assert.equal(pref('Monday afternoon next week').preferred_date,'2027-01-04');
  assert.equal(pref('Monday afternoon next week').time_preference,'afternoon');
 });
+test('department-only greeting goes to Service without interrupting normal intake',()=>{
+ const i={customer_account_type:'individual',reynolds:true,last_user_message:'Service.'};
+ const route=opts=>schedulingDecision({...i,...opts},{action:'schedule'}).next_step;
+ assert.equal(route({}),'dial_service');
+ assert.equal(route({last_user_message:'Service department please.'}),'dial_service');
+ for(const last_user_message of ['Yes','Schedule service.','I need an oil service','I need to schedule service.'])
+  assert.notEqual(route({last_user_message}),'dial_service');
+ assert.notEqual(route({intake_field:'customer_name'}),'dial_service');
+ assert.notEqual(route({reynolds:false}),'dial_service');
+});
