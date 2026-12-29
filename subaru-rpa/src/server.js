@@ -1,3 +1,4 @@
+import {applyChange,correctedVehicle,resolveDay,selectOffer,localDay} from './selection.js';
 import {contactFromSpeech,mapWork, OfferedSlots,recover} from './resolution.js';
 const offered=new OfferedSlots();
 const readScheduler=(x,endpoint)=>recover(q=>runAvailability(q,endpoint),x);
@@ -15,27 +16,48 @@ function authorize(req,res,next){const a=Buffer.from(req.get('authorization')||'
 const liveBookingEnabled=()=>process.env.ENABLE_LIVE_BOOKING==='true';
 app.get('/health',(_req,res)=>res.json({status:'ok',booking_mode:liveBookingEnabled()?'live':'safe'}));
 // Voice pathway sends exact scheduler labels separated by |; retain array support.
-function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return mapWork(normalizeVehicle(x));}
+function normalizeRequest(body){const x={...(body||{})};if(typeof x.services==='string')x.services=x.services.split('|').map(s=>s.trim()).filter(Boolean);return applyChange(mapWork(normalizeVehicle(correctedVehicle(x))));}
 function policyError(x,booking=false){const p=schedulingPolicy(x);if(p.blocked)return p.blocked;if(p.requires_dropoff&&x.transport!=='Drop Off Vehicle')return 'This service requires drop-off. Please confirm that choice with the customer.';if(booking&&!allowedServiceSlot({date:x.date,time:x.time},p))return 'The selected time does not meet the service requirements. Recalls require at least 72 hours excluding weekends; detail, water leaks and dent repairs require a weekday. Shuttle requests require a weekday appointment from 8 AM until before 4 PM.';return null;}
 app.post('/availability',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
+ const present=body=>{
+  if(!body.success||!body.slots?.length||!x.call_id)return body;
+  const menu=offered.record(x.call_id,body.slots);
+  if(!x.guided)return {...body,...menu};
+  const pick=selectOffer(menu.slots,x);
+  if(!pick)return {...body,slots:[],has_slots:false,status:'preference_missing'};
+  return {...body,...menu,...pick,has_slots:true,slots:menu.slots};
+ };
  const reply=(body,status=200)=>{
-  const menu=x.call_id&&body.success&&body.slots?.length?offered.record(x.call_id,body.slots):{};
-  return res.status(status).json({pending:false,search_id:null,status:body.error?'search_failed':null,has_slots:false,offer_set:null,...body,...menu});
+
+  return res.status(status).json({pending:false,search_id:null,status:body.error?'search_failed':null,has_slots:false,offer_set:null,offer_text:null,offered_date:null,offered_time:null,offered_ref:null,...body});
  };
  if(x.search_id)return reply(await pendingSearches.resume(x.call_id,x.search_id));
  const required=searchStatus(x);if(required)return reply({success:false,status:required});
  const policyMessage=policyError(x);if(policyMessage)return reply({success:false,status:'policy_required',message:policyMessage,has_slots:false});
+ if(x.guided===true){
+  const day=resolveDay(x);
+  if(day===null)return reply({success:false,status:'preference_missing'});
+  x.from_date=day;
+  if(x.preference==='next_day'&&/^\d{4}-\d\d-\d\d$/.test(x.previous_date||'')&&Number.isFinite(Date.parse(x.previous_date))){
+   x.from_date=new Date(Date.parse(x.previous_date+'T12:00Z')+86400000).toISOString().slice(0,10);
+  }else if(day){
+   x.focus_date=day;x.to_date=day;
+  }
+ }
  if (!x.from_date) x.from_date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T12:00:00Z'));
  if(!/^\d{4}$/.test(x.vehicle_year||'') || !x.vehicle_make || !x.vehicle_model || (x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage))) || !Array.isArray(x.services) || x.services.length>10 || x.services.some(s=>typeof s!=='string'||s.length>100) || (!x.services.length&&!x.service_notes) || !['Drop Off Vehicle','Wait at Dealership'].includes(x.transport) || !iso(x.from_date) || (x.to_date&&(!iso(x.to_date)||x.to_date<x.from_date))) return reply({success:false,error:'invalid_request'});
- const p=schedulingPolicy(x);if(x.from_date<p.min_date)x.from_date=p.min_date;
- try {const cached=availabilityCache.get(x);if(cached){cached.slots=cached.slots.filter(s=>allowedServiceSlot(s,p));if(cached.slots.length)return reply(cached);}const search=async()=>{const result=await readScheduler(x,endpoint).catch(e=>{if(e.message==="scheduler_stage_vehicle_model")return {success:false,status:"vehicle_required"};throw e;});availabilityCache.put(x,result);return {...result,slots:optionsAcrossDays(result.slots||[]),has_slots:result.success===true && Array.isArray(result.slots) && result.slots.length>0};};reply(x.allow_pending===true?await pendingSearches.start(x.call_id,search):await search());} catch(e) {console.error('availability failed', /^scheduler_stage_[a-z_]+$/.test(e.message) ? e.message : 'unknown'); reply({success:false,error:'scheduler_unavailable'});}
+ const p=schedulingPolicy(x);if(x.to_date&&x.to_date<p.min_date)return reply({success:false,status:'preference_missing'});
+ if(x.from_date<p.min_date)x.from_date=p.min_date;
+ try {const cached=availabilityCache.get(x);if(cached){cached.slots=cached.slots.filter(s=>allowedServiceSlot(s,p));if(cached.slots.length)return reply(present(cached));}const search=async()=>{const result=await readScheduler(x,endpoint).catch(e=>{if(e.message==="scheduler_stage_vehicle_model")return {success:false,status:"vehicle_required"};throw e;});availabilityCache.put(x,result);return present({...result,slots:optionsAcrossDays(result.slots||[]),has_slots:result.success===true && Array.isArray(result.slots) && result.slots.length>0});};reply(x.allow_pending===true?await pendingSearches.start(x.call_id,search):await search());} catch(e) {console.error('availability failed', /^scheduler_stage_[a-z_]+$/.test(e.message) ? e.message : 'unknown'); reply({success:false,error:'scheduler_unavailable'});}
 });
 app.post('/prepare-service',authorize,async(req,res)=>{
  const x=normalizeRequest(req.body);
  if(x.require_offer===true){
   const slot=offered.resolve(x);
+  if(x.guided===true&&(!slot||slot.ref!==String(x.slot_ref)||x.date!==slot.date||x.time!==slot.time))
+   return res.json({success:false,status:'slot_unavailable',voice_status:'blocked',receipt:''});
   if(!slot)return res.json({success:false,status:offered.active(x)?'choose_again':'slot_unavailable',voice_status:'blocked',receipt:''});
   x.date=slot.date;x.time=slot.time;
  }
@@ -46,7 +68,7 @@ app.post('/prepare-service',authorize,async(req,res)=>{
  if(!validReservationName(x.contact?.first_name)||!validReservationName(x.contact?.last_name)) return res.status(400).json({success:false,status:'name_required',error:'missing_reservation_name'});
  if(!/^\d{4}$/.test(x.vehicle_year||'')||typeof x.vehicle_make!=='string'||typeof x.vehicle_model!=='string'||(x.vehicle_mileage!=null && x.vehicle_mileage!=='' && !/^\d{1,7}$/.test(String(x.vehicle_mileage)))||!Array.isArray(x.services)||x.services.length>10||x.services.some(s=>typeof s!=='string'||s.length>100)||(!x.services.length&&!x.service_notes)||!['Drop Off Vehicle','Wait at Dealership'].includes(x.transport)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||typeof x.time!=='string'||!/^\d{1,2}:\d{2} [AP]M$/.test(x.time)) return res.status(400).json({success:false,error:'invalid_request'});
  if(x.contact && (typeof x.contact.first_name!=='string'||!x.contact.first_name.trim()||typeof x.contact.last_name!=='string'||!x.contact.last_name.trim()||typeof x.contact.phone!=='string'||!/^\d{10}$/.test(x.contact.phone)||typeof x.contact.email!=='string'||!/^\S+@\S+\.\S+$/.test(x.contact.email))) return res.status(400).json({success:false,error:'contact_not_confirmed'});
- try{const result=await readScheduler({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,voice_status:'blocked',receipt:'',slot_held:false,...(result.status==='ready_not_submitted' && result.contact_entered ? {resolved_phone:x.contact.phone,resolved_date:x.date,resolved_time:x.time,review_text:spokenVisit(x),readback_fingerprint:bookingFingerprint(x,secret)}:{})});} catch(e){console.error('preparation failed',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'unknown');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
+ try{const result=await readScheduler({...x,from_date:x.date,to_date:x.date,target_time:x.time,prepare:true},endpoint);res.json({...result,...(result.error==='invalid_contact_form'?{status:'email_required'}:{}),voice_status:'blocked',receipt:'',slot_held:false,...(result.status==='ready_not_submitted' && result.contact_entered ? {resolved_phone:x.contact.phone,resolved_date:x.date,resolved_time:x.time,review_text:spokenVisit(x),readback_fingerprint:bookingFingerprint(x,secret)}:{})});} catch(e){console.error('preparation failed',/^scheduler_stage_[a-z_]+$/.test(e.message)?e.message:'unknown');res.status(502).json({success:false,status:'not_submitted',error:'scheduler_unavailable'});}
 });
 app.post('/customer/lookup',authorize,async(req,res)=>{
  const {name,phone}=req.body||{};
