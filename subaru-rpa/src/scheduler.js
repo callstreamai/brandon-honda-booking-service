@@ -1,3 +1,4 @@
+import {evidenceMatches} from './selection.js';
 import {key,vehicleAliases,uniqueModel} from './resolution.js';
 import { chromium } from 'playwright-core';
 import {randomUUID} from 'node:crypto';
@@ -90,10 +91,13 @@ export async function submitPrepared(s, input) {
           // Once a click is attempted the outcome is unknown until independently verified.
           // Never retry automatically, and never report success based on a click.
           attempted=true;
+          const responses={};
           const rejection=new Promise(resolve=>{
             page.on('response',response=>{
               const path=new URL(response.url()).pathname;
               if(response.request().method()!=='POST' || !['/api/appt/confirm','/api/appt/complete/get'].includes(path))return;
+              responses[path==='/api/appt/confirm'?'confirm':'complete']=response.status();
+              if(response.status()>=400)responses.failed=true;
               console.log('SUBMISSION_RESPONSE',JSON.stringify({method:'POST',path,status:response.status()}));
               if(path==='/api/appt/confirm' && response.status()===400)resolve(response);
             });
@@ -113,7 +117,7 @@ export async function submitPrepared(s, input) {
             return {success:false,status:'scheduler_rejected',reason,message:'Scheduler returned HTTP 400. Transfer for review with consent. Do not retry.'};
           }
           const checks=await page.evaluate(inspectConfirmation,{expected,report:true});
-          const verified=['confirmed','date','time','transport','vehicle','services','first','last'].every(key=>checks?.[key]===true);
+          const verified=evidenceMatches(checks,responses,expected);
           console.log('CONFIRMATION_CHECK',JSON.stringify(checks));
           if(verified) {
             const result={success:true,status:'booked',appointment:{date:chosen.date,time:chosen.time,transport:input.transport,vehicle:`${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`},message:'Scheduler displayed Appointment Confirmed with matching appointment details.'};
