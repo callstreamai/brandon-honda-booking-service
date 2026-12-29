@@ -63,6 +63,15 @@ export function mapWork(x){
   else if(!/^(?:other|misc|general(?: service| concern)?)$/i.test(cleaned))other.push(part);
  }
  const notes=[general];
+ // An optional checkbox must not erase the primary work in the service request.
+ if(selected.size===1&&selected.has('Wiper Replacement')&&!blank(work)){
+  for(const item of work.split(/[.;]/).map(s=>s.trim()).filter(Boolean)){
+   if(/\b(no|not|decline[ds]?|without|shuttle|drop off|wipers?|blades?)\b/i.test(item))continue;
+   const match=classify(item)||(/^oil change\b/i.test(item)?labels[0]:null);
+   if(match)selected.add(match);
+   else if(!general&&!other.length&&!/^(new tires?|replacement tires?)$/i.test(item))notes.push(item);
+  }
+ }
  // The scheduler has no separate new-tire checkbox. Retain that work even in a combined visit.
  if(selected.size && /(?:^|[.,;]|\band\b)\s*(?:i (?:also )?(?:need|want) )?(?:new tires?|tire installation|replacement tires?)\b/i.test(work) &&
    !/new tires?|tire installation|replacement tires?/i.test(general))notes.push('New tires');
@@ -90,7 +99,7 @@ export class OfferedSlots{
  constructor(){this.records=new Map()}
  record(owner,rows,now=Date.now()){
   const id=randomUUID(),start=randomInt(1000,9700);
-  const slots=rows.map((s,i)=>({...s,ref:String(start+i)}));
+  const slots=rows.map((s,i)=>({...s,ref:'slot-'+id.slice(0,8)+'-'+String(start+i)}));
   for(const [token,r] of this.records)if(r.until<now||r.owner===owner)this.records.delete(token);
   if(this.records.size>=512)this.records.delete(this.records.keys().next().value);
   this.records.set(id,{owner,slots,until:now+900000});
