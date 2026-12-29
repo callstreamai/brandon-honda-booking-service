@@ -6,7 +6,10 @@ export function inspectConfirmation({expected,text,report=false}) {
  const norm=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
  const body=norm(text===undefined?document.body.innerText:text);
  const has=s=>Boolean(norm(s))&&body.includes(norm(s));
- const checks={confirmed:/appointment confirmed!/i.test(body),date:has(expected.dateLabel),time:has(expected.time),transport:has(expected.transport),vehicle:has(expected.vehicle),services:expected.services.every(has),first:has(expected.first),last:has(expected.last)};
+ const surname=norm(expected.last);
+ const display=body.match(/customer name\s+(.+?)\s+(?:phone number|advisor|transportation|selected services)/)?.[1];
+ const last=display?(' '+display).endsWith(' '+surname):(' '+body+' ').includes(' '+surname+' ');
+ const checks={confirmed:/appointment confirmed!/i.test(body),date:has(expected.dateLabel),time:has(expected.time),transport:has(expected.transport),vehicle:has(expected.vehicle),services:expected.services.every(has),first:has(expected.first),last:Boolean(surname)&&last};
  return report?checks:Object.values(checks).every(Boolean);
 }
 
